@@ -300,18 +300,38 @@
 
     var toggle = document.getElementById("navToggle");
     var menu = document.getElementById("mobileMenu");
-    function closeMenu() {
-      menu.classList.remove("is-open");
-      toggle.setAttribute("aria-expanded", "false");
-      menu.setAttribute("aria-hidden", "true");
+    var main = document.querySelector('main');
+    var footer = document.querySelector('footer');
+    menu.inert = true;
+    function setMenu(open, restoreFocus) {
+      menu.classList.toggle('is-open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+      menu.setAttribute('aria-hidden', String(!open));
+      menu.inert = !open;
+      main.inert = open;
+      if (footer) footer.inert = open;
+      document.body.style.overflow = open ? 'hidden' : '';
+      if (open) menu.querySelector('a').focus();
+      else if (restoreFocus) toggle.focus();
     }
-    toggle.addEventListener("click", function () {
-      var open = menu.classList.toggle("is-open");
-      toggle.setAttribute("aria-expanded", String(open));
-      menu.setAttribute("aria-hidden", String(!open));
+    toggle.addEventListener('click', function () { setMenu(!menu.classList.contains('is-open'), true); });
+    menu.querySelectorAll('a').forEach(function (a) {
+      a.addEventListener('click', function () { setMenu(false, false); });
     });
-    menu.querySelectorAll("a").forEach(function (a) {
-      a.addEventListener("click", closeMenu);
+    document.addEventListener('keydown', function (event) {
+      if (!menu.classList.contains('is-open')) return;
+      if (event.key === 'Escape') { event.preventDefault(); setMenu(false, true); }
+      if (event.key === 'Tab') {
+        var links = Array.from(menu.querySelectorAll('a'));
+        var focusable = [toggle].concat(links);
+        var i = focusable.indexOf(document.activeElement);
+        event.preventDefault();
+        focusable[(i + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length].focus();
+      }
+    });
+    window.matchMedia('(min-width: 981px)').addEventListener('change', function (e) {
+      if (e.matches) setMenu(false, false);
     });
   }
 
@@ -322,7 +342,7 @@
   initGlitch();
   initNetworkParticles();
   initParallax();
-  initCursor();
+  // Keep the native cursor and avoid a second permanent animation loop.
   initRail();
   initReveals();
   initCounters();
