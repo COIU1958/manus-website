@@ -35,4 +35,4 @@ http
       res.end(data);
     });
   })
-  .listen(PORT, () => console.log(`CIU redesign preview on http://localhost:${PORT}`));
+  .listen(PORT, "127.0.0.1", () => console.log(`CIU redesign preview on http://127.0.0.1:${PORT}`));
