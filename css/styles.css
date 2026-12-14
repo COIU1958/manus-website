@@ -1071,3 +1071,40 @@ a { color: inherit; text-decoration: none; }
   .hero__line .lt { opacity: 1; transform: none; filter: none; transition: none; }
   .hero__line::before, .hero__line::after { display: none !important; }
 }
+
+/* Moonlit yard — a quiet editorial column above a materially richer scene. */
+.hero { height: 100svh; }
+.hero__content { top: 43%; right: clamp(48px, 7vw, 120px); width: min(530px, 41vw); transform: translateY(-50%); }
+.hero__kicker { display: flex; align-items: center; gap: 12px; color: #b5c2d4; font-size: 10px; letter-spacing: .18em; margin-bottom: 23px; }
+.hero__kicker > span { width: 23px; height: 1px; background: #ed5367; }
+.hero__eyebrow { color: #f0f3f7; font-size: clamp(35px, 3.8vw, 59px); font-weight: 500; line-height: 1.06; letter-spacing: .015em; margin-bottom: 24px; }
+.hero__eyebrow em { color: #f05970; font-style: normal; }
+.hero__sub { font-size: clamp(14px, 1.16vw, 17px); line-height: 1.95; color: #bac7d9; margin-bottom: 29px; }
+.hero__actions { gap: 12px; }
+.hero__actions .btn { padding-inline: 20px; min-height: 48px; font-size: 10px; letter-spacing: .12em; }
+.hero__vignette { background: linear-gradient(270deg, rgba(7,14,26,.95) 0%, rgba(7,14,26,.82) 29%, rgba(7,14,26,.18) 54%, transparent 66%), linear-gradient(180deg, rgba(7,14,26,.25), transparent 24%); }
+:focus-visible { outline: 2px solid #f27a8d; outline-offset: 5px; }
+.grain { opacity: .028; }
+@media (max-width: 980px) {
+  .hero__content { left: var(--pad-x); right: auto; top: 155px; transform: none; width: min(530px, 76vw); }
+  .hero__eyebrow { font-size: clamp(36px, 6vw, 52px); }
+  .hero__sub { font-size: 15px; }
+  /* top scrim for the stacked copy, bottom scrim so the scroll cue and coordinates read over the railcars */
+  .hero__vignette { background: linear-gradient(180deg, rgba(7,14,26,.6) 0%, rgba(7,14,26,.88) 13%, rgba(7,14,26,.79) 33%, rgba(7,14,26,.15) 58%, transparent 72%), linear-gradient(0deg, rgba(7,14,26,.78) 0%, rgba(7,14,26,.42) 9%, transparent 18%); }
+}
+@media (max-width: 620px) {
+  .hero { min-height: 820px; }
+  .hero__content { top: 120px; width: calc(100% - 2 * var(--pad-x)); }
+  .hero__kicker { font-size: 9px; margin-bottom: 19px; }
+  .hero__eyebrow { font-size: clamp(33px, 9.7vw, 45px); margin-bottom: 18px; }
+  .hero__sub { font-size: 14px; line-height: 1.8; max-width: 340px; margin-bottom: 22px; }
+  .hero__sub br { display: block; }
+  .hero__actions { flex-wrap: wrap; gap: 10px; }
+  .hero__actions .btn { font-size: 9px; padding-inline: 15px; letter-spacing: .07em; }
+  .hero__foot { bottom: 27px; }
+}
+@media (max-height: 740px) and (min-width: 981px) {
+  .hero__content { top: 46%; }
+  .hero__eyebrow { font-size: 42px; }
+  .hero__kicker { margin-bottom: 16px; }
+}
