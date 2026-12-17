@@ -3,26 +3,58 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#081120" />
+  <meta name="color-scheme" content="dark" />
   <title>Congress of Independent Unions — Independence That Works. Est. 1958</title>
   <meta name="description" content="The Congress of Independent Unions (CIU) is a truly independent labor organization for the new economy. Flexible agreements, no political lobbying, among the lowest dues in the country. Est. 1958, Alton, Illinois." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Congress of Independent Unions" />
+  <meta property="og:title" content="Congress of Independent Unions — Independence That Works. Est. 1958" />
+  <meta property="og:description" content="The Congress of Independent Unions (CIU) is a truly independent labor organization for the new economy. Flexible agreements, no political lobbying, among the lowest dues in the country. Est. 1958, Alton, Illinois." />
+  <meta name="twitter:card" content="summary" />
   <link rel="icon" href="favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
-  <link rel="icon" type="image/png" href="assets/ciu-logo.png" />
+  <link rel="icon" type="image/png" href="assets/ciu-logo-small.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;400;500;600&family=Nunito+Sans:opsz,wght@6..12,200;6..12,300;6..12,400;6..12,600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      /* Preload the title faces when served over http(s); opened from disk, the
+         browser refuses font preloads, and the stylesheet below loads them anyway. */
+      if (/^https?:$/.test(location.protocol)) {
+        ['Rajdhani-Medium', 'Rajdhani-Light', 'DMMono-Regular', 'NunitoSans-var'].forEach(function (f) {
+          var l = document.createElement('link');
+          l.rel = 'preload'; l.as = 'font'; l.type = 'font/woff2'; l.crossOrigin = 'anonymous';
+          l.href = 'fonts/' + f + '.woff2';
+          document.head.appendChild(l);
+        });
+      }
+      /* First visit of a session: the yard opens from black (css/film.css, js/film.js). */
+      try {
+        var d = document.documentElement;
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !location.hash && !sessionStorage.getItem('ciu-cold-open')) {
+          d.classList.add('cold-open');
+          sessionStorage.setItem('ciu-cold-open', '1');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="css/fonts.css" />
   <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/cinema.css" />
+  <link rel="stylesheet" href="css/contact.css" />
+  <link rel="stylesheet" href="css/film.css" />
 </head>
 <body>
 
   <div class="progress-bar" aria-hidden="true"><span id="progressFill"></span></div>
   <div class="grain" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
+  <div class="letterbox" aria-hidden="true"><i></i><i></i></div>
 
   <!-- ============ NAV ============ -->
   <header class="nav" id="nav">
     <a class="nav__brand" href="#top" aria-label="Congress of Independent Unions — home">
-      <img class="nav__logo" src="assets/ciu-logo.png" alt="CIU logo" />
+      <img class="nav__logo" src="assets/ciu-logo-small.png" width="171" height="128" alt="CIU logo" />
       <span class="nav__wordmark">Congress of Independent Unions</span>
     </a>
     <nav class="nav__links" aria-label="Primary">
@@ -57,11 +89,13 @@
     <a href="#how" data-rail="how"><i class="mono">04</i><span></span></a>
     <a href="#contact" data-rail="contact"><i class="mono">05</i><span></span></a>
   </nav>
+  <div class="timecode mono" aria-hidden="true"><b></b><span data-tc>00:00:00:00</span><em data-tc-name>Alton, IL</em></div>
 
   <main id="top">
 
     <!-- ============ HERO — dark wireframe freight yard, crimson gantry ============ -->
-    <section class="hero" id="hero">
+    <div class="approach" id="approach">
+    <section class="hero" id="hero" aria-label="Congress of Independent Unions">
 
       <!-- live wireframe freight-yard scene (canvas) -->
       <canvas id="scene" aria-hidden="true"></canvas>
@@ -69,45 +103,49 @@
 
       <!-- vignette to keep the right column readable -->
       <div class="hero__vignette" aria-hidden="true"></div>
+      <div class="cold-veil" aria-hidden="true"></div>
 
       <div class="hero__content">
-        <p class="hero__kicker mono enter" style="--d:.1s"><span></span>Independent since 1958</p>
-        <h1 class="hero__eyebrow enter" style="--d:.2s">Moving American<br />Labor <em>Forward.</em></h1>
-        <p class="hero__sub enter" style="--d:.4s">
+        <p class="hero__kicker mono enter" style="--d:.87s"><span></span>Independent since 1958</p>
+        <h1 class="hero__eyebrow"><span>Moving American</span><br /><span>Labor</span> <em>Forward.</em></h1>
+        <p class="hero__sub enter" style="--d:3.7s">
           Truly independent representation for the new economy.<br />
           Flexible agreements shaped to each bargaining unit.<br />
           Zero dues dollars spent on political lobbying.<br />
           Among the lowest dues in the country.
         </p>
-        <div class="hero__actions enter" style="--d:.65s">
+        <div class="hero__actions enter" style="--d:4s">
           <a class="btn btn--solid" href="#about">Explore the CIU <span class="btn__arrow">→</span></a>
           <a class="btn btn--ghost" href="tel:+16184622447">Call 618-462-2447</a>
         </div>
       </div>
 
-      <div class="hero__foot mono" aria-hidden="true">
-        <span class="hero__scroll">Scroll <span class="hero__scroll-line"></span></span>
+      <div class="hero__foot mono">
+        <a class="hero__scroll" href="#numbers" aria-label="Scroll to CIU facts">Scroll <span class="hero__scroll-line"></span></a>
         <span>HQ / Alton, IL — 38.89°N 90.18°W&nbsp;&nbsp;·&nbsp;&nbsp;Est. 1958</span>
       </div>
+      <div class="hero__dissolve" aria-hidden="true"></div>
     </section>
+    </div>
 
     <!-- ============ STATS ============ -->
-    <section class="stats">
+    <section class="stats" id="numbers" aria-label="CIU in numbers">
+      <div class="grid-plane" aria-hidden="true"></div>
       <div class="stats__grid">
         <div class="stat reveal">
-          <span class="stat__num" data-count="1958" data-plain>0</span>
+          <span class="stat__num">1958</span>
           <span class="stat__label">Founded in Alton, Illinois</span>
         </div>
         <div class="stat reveal" style="--d:.1s">
-          <span class="stat__num"><span data-count="2000">0</span>+</span>
+          <span class="stat__num">2,000+</span>
           <span class="stat__label">Members represented nationwide</span>
         </div>
         <div class="stat reveal" style="--d:.2s">
-          <span class="stat__num">$<span data-count="0">0</span></span>
+          <span class="stat__num">$0</span>
           <span class="stat__label">Of your dues spent on political lobbying</span>
         </div>
         <div class="stat reveal" style="--d:.3s">
-          <span class="stat__num"><span data-count="50">0</span></span>
+          <span class="stat__num">50</span>
           <span class="stat__label">States — no geographical boundaries</span>
         </div>
       </div>
@@ -116,6 +154,7 @@
     <!-- ============ ABOUT ============ -->
     <section class="section about" id="about">
       <div class="section__head reveal">
+        <span class="chapter" aria-hidden="true">01</span>
         <span class="section__index mono">[ 01 / About ]</span>
         <h2 class="section__title">A labor organization<br /><em>for the new economy</em></h2>
       </div>
@@ -129,8 +168,8 @@
           <p class="reveal">
             <strong>“Independent”</strong> means we stand alone, free to adjust to the
             needs of our members without the cumbersome bureaucracy of “Big Labor.”
-            We are not affiliated with the AFL&#8209;CIO. At the CIU, our members are
-            individuals, not numbers — and business owners appreciate our role.
+            We are <mark class="ink">not affiliated with the AFL&#8209;CIO</mark>. At the CIU, our members are
+            <mark class="ink">individuals, not numbers</mark> — and business owners appreciate our role.
           </p>
           <p class="reveal">
             Affiliation with the CIU offers aid to independent unions that is not
@@ -140,7 +179,20 @@
         </div>
         <figure class="about__visual reveal">
           <div class="about__frame corners">
-            <img src="assets/american-workers.webp" alt="Illustration of diverse American workers standing together" loading="lazy" />
+            <svg aria-hidden="true" width="0" height="0" class="edge-filter">
+              <defs>
+                <filter id="outline" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+                  <feColorMatrix type="saturate" values="0"/>
+                  <feConvolveMatrix order="3" kernelMatrix="-1 -1 -1 -1 8 -1 -1 -1 -1" divisor=".56" preserveAlpha="true"/>
+                  <feColorMatrix values=".56 0 0 0 .025 0 .76 0 0 .07 0 0 .96 0 .13 0 0 0 1 0"/>
+                </filter>
+              </defs>
+            </svg>
+            <div class="portrait">
+            <img class="portrait__draft" src="assets/american-workers.webp" srcset="assets/american-workers-800.webp 800w, assets/american-workers-1200.webp 1200w, assets/american-workers.webp 1920w" sizes="(max-width: 980px) calc(100vw - 48px), 40vw" loading="lazy" decoding="async" alt="" aria-hidden="true" />
+            <img class="portrait__print" width="1920" height="1288" src="assets/american-workers.webp" srcset="assets/american-workers-800.webp 800w, assets/american-workers-1200.webp 1200w, assets/american-workers.webp 1920w" sizes="(max-width: 980px) calc(100vw - 48px), 40vw" alt="Illustration of diverse American workers standing together" loading="lazy" decoding="async" />
+            <span class="portrait__scan" aria-hidden="true"></span>
+            </div>
           </div>
           <figcaption class="mono">FIG. 01 — The U.S. labor force, every trade</figcaption>
         </figure>
@@ -149,10 +201,8 @@
 
     <!-- ============ WHY CIU ============ -->
     <section class="section why" id="why">
-      <svg class="why__net" viewBox="0 0 1600 200" preserveAspectRatio="none" aria-hidden="true">
-        <path class="net-path" d="M0 150 C 300 90, 600 180, 900 110 S 1400 60, 1600 120" fill="none" stroke="#ef2a48" stroke-opacity="0.25" stroke-width="1.5" stroke-dasharray="3 9"/>
-      </svg>
       <div class="section__head reveal">
+        <span class="chapter" aria-hidden="true">02</span>
         <span class="section__index mono">[ 02 / Why CIU ]</span>
         <h2 class="section__title">Built different,<br /><em>on purpose</em></h2>
       </div>
@@ -160,7 +210,7 @@
         <article class="pillar reveal">
           <span class="pillar__num">01</span>
           <div class="pillar__icon" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M16 3v6M16 9l-9 6v11h18V15l-9-6z"/><path d="M13 26v-6h6v6"/></svg>
+            <svg viewBox="0 0 128 84" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path pathLength="1" class="faint" d="M46.75 55.89 36.77 61.65 M46.75 55.89 56.73 61.65"/><path class="face face--faint face--top" d="M46.75 41.2 55.06 46 46.75 50.8 38.43 46 Z"/><path class="face face--faint face--right" d="M55.06 55.6 46.75 60.4 46.75 50.8 55.06 46 Z"/><path class="face face--faint face--left" d="M38.43 55.6 46.75 60.4 46.75 50.8 38.43 46 Z"/><path pathLength="1" class="faint" d="M46.75 41.2 55.06 46 55.06 55.6 46.75 60.4 38.43 55.6 38.43 46 46.75 41.2"/><path pathLength="1" class="faint" d="M38.43 46 46.75 50.8 55.06 46 M46.75 50.8 46.75 60.4"/><path class="face face--faint face--top" d="M36.77 46.96 45.09 51.76 36.77 56.56 28.46 51.76 Z"/><path class="face face--faint face--right" d="M45.09 61.36 36.77 66.16 36.77 56.56 45.09 51.76 Z"/><path class="face face--faint face--left" d="M28.46 61.36 36.77 66.16 36.77 56.56 28.46 51.76 Z"/><path pathLength="1" class="faint" d="M36.77 46.96 45.09 51.76 45.09 61.36 36.77 66.16 28.46 61.36 28.46 51.76 36.77 46.96"/><path pathLength="1" class="faint" d="M28.46 51.76 36.77 56.56 45.09 51.76 M36.77 56.56 36.77 66.16"/><path class="face face--faint face--top" d="M56.73 46.96 65.04 51.76 56.73 56.56 48.41 51.76 Z"/><path class="face face--faint face--right" d="M65.04 61.36 56.73 66.16 56.73 56.56 65.04 51.76 Z"/><path class="face face--faint face--left" d="M48.41 61.36 56.73 66.16 56.73 56.56 48.41 51.76 Z"/><path pathLength="1" class="faint" d="M56.73 46.96 65.04 51.76 65.04 61.36 56.73 66.16 48.41 61.36 48.41 51.76 56.73 46.96"/><path pathLength="1" class="faint" d="M48.41 51.76 56.73 56.56 65.04 51.76 M56.73 56.56 56.73 66.16"/><path class="hidden" d="M61.71 64.53 71.44 64.67"/><path class="face face-- face--top" d="M87.49 22.96 99.54 29.92 87.49 36.88 75.43 29.92 Z"/><path class="face face-- face--right" d="M99.54 64.48 87.49 71.44 87.49 36.88 99.54 29.92 Z"/><path class="face face-- face--left" d="M75.43 64.48 87.49 71.44 87.49 36.88 75.43 29.92 Z"/><path class="hidden" d="M75.43 64.48 87.49 57.52 99.54 64.48 M87.49 57.52 87.49 22.96"/><path pathLength="1" d="M87.49 22.96 99.54 29.92 99.54 64.48 87.49 71.44 75.43 64.48 75.43 29.92 87.49 22.96"/><path pathLength="1" d="M75.43 29.92 87.49 36.88 99.54 29.92 M87.49 36.88 87.49 71.44"/><path pathLength="1" class="fine" d="M75.43 52.96 87.49 59.92 99.54 52.96"/><path pathLength="1" class="fine" d="M75.43 41.44 87.49 48.4 99.54 41.44"/><path pathLength="1" class="fine" d="M87.49 29.92 87.49 14.56"/><path class="face face--accent face--flag" d="M87.49 14.56 99.38 20.66 87.49 20.32 Z"/><path pathLength="1" class="signal" d="M87.49 14.56 99.38 20.66 87.49 20.32"/></svg>
           </div>
           <h3>Truly Independent</h3>
           <p>Not affiliated with the AFL&#8209;CIO. Free to adjust to the needs of our members without the cumbersome bureaucracy of “Big Labor.”</p>
@@ -168,7 +218,7 @@
         <article class="pillar reveal" style="--d:.08s">
           <span class="pillar__num">02</span>
           <div class="pillar__icon" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 26V6h14l6 6v14H6z"/><path d="M20 6v6h6M11 17h10M11 21h7"/></svg>
+            <svg viewBox="0 0 128 84" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path class="face face--faint face--left" d="M66.91 48.5 91.85 62.9 91.85 24.98 66.91 10.58 Z"/><path pathLength="1" class="faint" d="M66.91 48.5 91.85 62.9 91.85 24.98 66.91 10.58 66.91 48.5"/><path class="face face--faint face--left" d="M56.93 51.57 81.87 65.97 81.87 28.05 56.93 13.65 Z"/><path pathLength="1" class="faint" d="M56.93 51.57 81.87 65.97 81.87 28.05 56.93 13.65 56.93 51.57"/><path class="face face-- face--left" d="M46.96 54.74 71.9 69.14 71.9 38.42 65.66 27.62 46.96 16.82 Z"/><path pathLength="1" d="M46.96 54.74 71.9 69.14 71.9 38.42 65.66 27.62 46.96 16.82 46.96 54.74"/><path pathLength="1" class="fine" d="M65.66 27.62 65.66 34.82 71.9 38.42"/><path pathLength="1" class="fine" d="M49.87 24.45 62.75 31.89"/><path pathLength="1" class="fine" d="M49.87 28.48 68.57 39.28"/><path pathLength="1" class="fine" d="M49.87 32.51 65.25 41.39"/><path pathLength="1" class="fine" d="M49.87 36.54 68.99 47.58"/><path pathLength="1" class="fine" d="M49.87 40.58 61.51 47.3"/><path pathLength="1" class="fine" d="M50.28 50.7 50.8 50.33 51.32 50.07 51.84 50 52.36 50.18 52.88 50.63 53.4 51.31 53.92 52.15 54.44 53.04 54.96 53.87 55.48 54.55 56 55 56.52 55.19 57.04 55.12 57.56 54.86 58.08 54.48 58.6 54.11 59.12 53.85 59.64 53.78 60.15 53.96 60.67 54.41 61.19 55.09 61.71 55.93 62.23 56.82 62.75 57.65"/><path pathLength="1" class="signal" d="M45.71 55.46 36.15 60.98 M70.65 69.86 61.09 75.38 M39.06 59.3 64 73.7 M39.06 57.57 39.06 61.02 M64 71.97 64 75.42"/></svg>
           </div>
           <h3>Flexible Agreements</h3>
           <p>Collective Bargaining Agreements individually negotiated to fit the specific needs of each bargaining unit. No one&#8209;size&#8209;fits&#8209;all contracts.</p>
@@ -176,7 +226,7 @@
         <article class="pillar reveal" style="--d:.16s">
           <span class="pillar__num">03</span>
           <div class="pillar__icon" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="16" cy="16" r="12"/><path d="M8 8l16 16"/></svg>
+            <svg viewBox="0 0 128 84" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><mask id="lobbying-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="84"><rect width="128" height="84" fill="#fff"/><path d="M36.42 14.42L91.58 69.58" stroke="#000" stroke-width="8" stroke-linecap="round"/></mask><g mask="url(#lobbying-cut)"><path class="face face-- face--top" d="M58.18 35.73 97.26 58.29 69.82 74.13 30.74 51.57 Z"/><path class="face face-- face--right" d="M97.26 61.17 69.82 77.01 69.82 74.13 97.26 58.29 Z"/><path class="face face-- face--left" d="M30.74 54.45 69.82 77.01 69.82 74.13 30.74 51.57 Z"/><path pathLength="1" d="M58.18 35.73 97.26 58.29 97.26 61.17 69.82 77.01 30.74 54.45 30.74 51.57 58.18 35.73"/><path pathLength="1" d="M30.74 51.57 69.82 74.13 97.26 58.29 M69.82 74.13 69.82 77.01"/><path pathLength="1" class="fine" d="M58.18 36.11 92.27 55.79 92.27 58.29 69.82 71.25 35.73 51.57 35.73 49.07 58.18 36.11"/><path pathLength="1" class="fine" d="M35.73 49.07 69.82 68.75 92.27 55.79 M69.82 68.75 69.82 71.25"/><path pathLength="1" class="fine" d="M38.56 50.03 38.56 30.93 M40.8 51.33 40.8 32.22"/><path pathLength="1" class="fine" d="M45.54 54.06 45.54 34.96 M47.79 55.36 47.79 36.26"/><path pathLength="1" class="fine" d="M52.53 58.1 52.53 38.99 M54.77 59.39 54.77 40.29"/><path pathLength="1" class="fine" d="M59.51 62.13 59.51 43.02 M61.76 63.42 61.76 44.32"/><path pathLength="1" class="fine" d="M66.49 66.16 66.49 47.06 M68.74 67.46 68.74 48.35"/><path pathLength="1" class="fine" d="M89.36 56.99 89.36 37.89"/><path pathLength="1" class="fine" d="M81.87 61.31 81.87 42.21"/><path pathLength="1" class="fine" d="M74.39 65.63 74.39 46.53"/><path class="face face-- face--top" d="M58.18 12.59 93.93 33.23 69.82 47.15 34.07 26.51 Z"/><path class="face face-- face--right" d="M93.93 36.69 69.82 50.61 69.82 47.15 93.93 33.23 Z"/><path class="face face-- face--left" d="M34.07 29.97 69.82 50.61 69.82 47.15 34.07 26.51 Z"/><path pathLength="1" d="M58.18 12.59 93.93 33.23 93.93 36.69 69.82 50.61 34.07 29.97 34.07 26.51 58.18 12.59"/><path pathLength="1" d="M34.07 26.51 69.82 47.15 93.93 33.23 M69.82 47.15 69.82 50.61"/><path class="face face-- face--top" d="M34.07 26.51 69.82 47.15 81.87 29.63 46.13 8.99 Z"/><path class="face face-- face--right" d="M93.93 33.23 69.82 47.15 81.87 29.63 Z"/><path pathLength="1" d="M93.93 33.23 81.87 29.63 69.82 47.15 M46.13 8.99 81.87 29.63 M34.07 26.51 46.13 8.99"/><path pathLength="1" class="fine" d="M87.03 35.68 81.87 34.91 76.72 41.63 87.03 35.68"/></g><path pathLength="1" class="signal" d="M103 42 102.75 46.37 102.02 50.68 100.81 54.88 99.14 58.92 97.02 62.75 94.49 66.32 91.58 69.58 88.32 72.49 84.75 75.02 80.92 77.14 76.88 78.81 72.68 80.02 68.37 80.75 64 81 59.63 80.75 55.32 80.02 51.12 78.81 47.08 77.14 43.25 75.02 39.68 72.49 36.42 69.58 33.51 66.32 30.98 62.75 28.86 58.92 27.19 54.88 25.98 50.68 25.25 46.37 25 42 25.25 37.63 25.98 33.32 27.19 29.12 28.86 25.08 30.98 21.25 33.51 17.68 36.42 14.42 39.68 11.51 43.25 8.98 47.08 6.86 51.12 5.19 55.32 3.98 59.63 3.25 64 3 68.37 3.25 72.68 3.98 76.88 5.19 80.92 6.86 84.75 8.98 88.32 11.51 91.58 14.42 94.49 17.68 97.02 21.25 99.14 25.08 100.81 29.12 102.02 33.32 102.75 37.63 103 42"/><path pathLength="1" class="signal" d="M36.42 14.42 91.58 69.58"/></svg>
           </div>
           <h3>No Political Lobbying</h3>
           <p>The CIU does not contribute any portion of union dues toward political lobbying or campaign contributions. Your dues work for you.</p>
@@ -184,7 +234,7 @@
         <article class="pillar reveal" style="--d:.24s">
           <span class="pillar__num">04</span>
           <div class="pillar__icon" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M16 3v26"/><path d="M22.5 7.5H13a4.5 4.5 0 0 0 0 9h6a4.5 4.5 0 0 1 0 9H9.5"/></svg>
+            <svg viewBox="0 0 128 84" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path class="face face-- face--left" d="M47.35 47.9 47.27 48.54 47.01 49.16 46.59 49.75 46.01 50.29 45.29 50.78 44.45 51.19 43.5 51.53 42.48 51.77 41.4 51.92 40.3 51.97 39.2 51.92 38.12 51.77 37.1 51.53 36.15 51.19 35.31 50.78 34.59 50.29 34.01 49.75 33.59 49.16 33.33 48.54 33.24 47.9 33.24 21.79 33.33 22.42 33.59 23.05 34.01 23.64 34.59 24.18 35.31 24.67 36.15 25.08 37.1 25.42 38.12 25.66 39.2 25.81 40.3 25.86 41.4 25.81 42.48 25.66 43.5 25.42 44.45 25.08 45.29 24.67 46.01 24.18 46.59 23.64 47.01 23.05 47.27 22.42 47.35 21.79 Z"/><path class="face face-- face--top" d="M45.29 24.67 44.45 25.08 43.5 25.42 42.48 25.66 41.4 25.81 40.3 25.86 39.2 25.81 38.12 25.66 37.1 25.42 36.15 25.08 35.31 24.67 34.59 24.18 34.01 23.64 33.59 23.05 33.33 22.42 33.24 21.79 33.33 21.15 33.59 20.53 34.01 19.94 34.59 19.39 35.31 18.91 36.15 18.49 37.1 18.16 38.12 17.91 39.2 17.76 40.3 17.71 41.4 17.76 42.48 17.91 43.5 18.16 44.45 18.49 45.29 18.91 46.01 19.39 46.59 19.94 47.01 20.53 47.27 21.15 47.35 21.79 47.27 22.42 47.01 23.05 46.59 23.64 46.01 24.18 45.29 24.67 Z"/><path class="hidden" d="M33.24 47.9 33.33 47.26 33.59 46.64 34.01 46.05 34.59 45.51 35.31 45.02 36.15 44.6 37.1 44.27 38.12 44.03 39.2 43.88 40.3 43.83 41.4 43.88 42.48 44.03 43.5 44.27 44.45 44.6 45.29 45.02 46.01 45.51 46.59 46.05 47.01 46.64 47.27 47.26 47.35 47.9"/><path pathLength="1" class="fine" d="M47.35 44.64 47.27 45.27 47.01 45.89 46.59 46.48 46.01 47.03 45.29 47.52 44.45 47.93 43.5 48.26 42.48 48.51 41.4 48.66 40.3 48.71 39.2 48.66 38.12 48.51 37.1 48.26 36.15 47.93 35.31 47.52 34.59 47.03 34.01 46.48 33.59 45.89 33.33 45.27 33.24 44.64"/><path pathLength="1" class="fine" d="M47.35 41.37 47.27 42.01 47.01 42.63 46.59 43.22 46.01 43.77 45.29 44.25 44.45 44.67 43.5 45 42.48 45.25 41.4 45.39 40.3 45.44 39.2 45.39 38.12 45.25 37.1 45 36.15 44.67 35.31 44.25 34.59 43.77 34.01 43.22 33.59 42.63 33.33 42.01 33.24 41.37"/><path pathLength="1" class="fine" d="M47.35 38.11 47.27 38.74 47.01 39.37 46.59 39.96 46.01 40.5 45.29 40.99 44.45 41.4 43.5 41.74 42.48 41.98 41.4 42.13 40.3 42.18 39.2 42.13 38.12 41.98 37.1 41.74 36.15 41.4 35.31 40.99 34.59 40.5 34.01 39.96 33.59 39.37 33.33 38.74 33.24 38.11"/><path pathLength="1" class="fine" d="M47.35 34.84 47.27 35.48 47.01 36.1 46.59 36.69 46.01 37.24 45.29 37.72 44.45 38.14 43.5 38.47 42.48 38.72 41.4 38.87 40.3 38.92 39.2 38.87 38.12 38.72 37.1 38.47 36.15 38.14 35.31 37.72 34.59 37.24 34.01 36.69 33.59 36.1 33.33 35.48 33.24 34.84"/><path pathLength="1" class="fine" d="M47.35 31.58 47.27 32.22 47.01 32.84 46.59 33.43 46.01 33.97 45.29 34.46 44.45 34.87 43.5 35.21 42.48 35.45 41.4 35.6 40.3 35.65 39.2 35.6 38.12 35.45 37.1 35.21 36.15 34.87 35.31 34.46 34.59 33.97 34.01 33.43 33.59 32.84 33.33 32.22 33.24 31.58"/><path pathLength="1" class="fine" d="M47.35 28.32 47.27 28.95 47.01 29.57 46.59 30.16 46.01 30.71 45.29 31.2 44.45 31.61 43.5 31.94 42.48 32.19 41.4 32.34 40.3 32.39 39.2 32.34 38.12 32.19 37.1 31.94 36.15 31.61 35.31 31.2 34.59 30.71 34.01 30.16 33.59 29.57 33.33 28.95 33.24 28.32"/><path pathLength="1" class="fine" d="M47.35 25.05 47.27 25.69 47.01 26.31 46.59 26.9 46.01 27.45 45.29 27.93 44.45 28.35 43.5 28.68 42.48 28.93 41.4 29.07 40.3 29.12 39.2 29.07 38.12 28.93 37.1 28.68 36.15 28.35 35.31 27.93 34.59 27.45 34.01 26.9 33.59 26.31 33.33 25.69 33.24 25.05"/><path pathLength="1" d="M47.35 21.79 47.35 47.9 M33.24 21.79 33.24 47.9"/><path pathLength="1" d="M47.35 47.9 47.27 48.54 47.01 49.16 46.59 49.75 46.01 50.29 45.29 50.78 44.45 51.19 43.5 51.53 42.48 51.77 41.4 51.92 40.3 51.97 39.2 51.92 38.12 51.77 37.1 51.53 36.15 51.19 35.31 50.78 34.59 50.29 34.01 49.75 33.59 49.16 33.33 48.54 33.24 47.9"/><path pathLength="1" d="M45.29 24.67 44.45 25.08 43.5 25.42 42.48 25.66 41.4 25.81 40.3 25.86 39.2 25.81 38.12 25.66 37.1 25.42 36.15 25.08 35.31 24.67 34.59 24.18 34.01 23.64 33.59 23.05 33.33 22.42 33.24 21.79 33.33 21.15 33.59 20.53 34.01 19.94 34.59 19.39 35.31 18.91 36.15 18.49 37.1 18.16 38.12 17.91 39.2 17.76 40.3 17.71 41.4 17.76 42.48 17.91 43.5 18.16 44.45 18.49 45.29 18.91 46.01 19.39 46.59 19.94 47.01 20.53 47.27 21.15 47.35 21.79 47.27 22.42 47.01 23.05 46.59 23.64 46.01 24.18 45.29 24.67"/><path class="face face-- face--left" d="M62.73 54.38 62.65 55.02 62.39 55.64 61.97 56.23 61.39 56.77 60.67 57.26 59.83 57.67 58.88 58.01 57.86 58.25 56.78 58.4 55.68 58.45 54.58 58.4 53.5 58.25 52.48 58.01 51.53 57.67 50.69 57.26 49.97 56.77 49.39 56.23 48.97 55.64 48.71 55.02 48.63 54.38 48.63 34.8 48.71 35.43 48.97 36.05 49.39 36.64 49.97 37.19 50.69 37.68 51.53 38.09 52.48 38.42 53.5 38.67 54.58 38.82 55.68 38.87 56.78 38.82 57.86 38.67 58.88 38.42 59.83 38.09 60.67 37.68 61.39 37.19 61.97 36.64 62.39 36.05 62.65 35.43 62.73 34.8 Z"/><path class="face face-- face--top" d="M60.67 37.68 59.83 38.09 58.88 38.42 57.86 38.67 56.78 38.82 55.68 38.87 54.58 38.82 53.5 38.67 52.48 38.42 51.53 38.09 50.69 37.68 49.97 37.19 49.39 36.64 48.97 36.05 48.71 35.43 48.63 34.8 48.71 34.16 48.97 33.54 49.39 32.95 49.97 32.4 50.69 31.92 51.53 31.5 52.48 31.17 53.5 30.92 54.58 30.77 55.68 30.72 56.78 30.77 57.86 30.92 58.88 31.17 59.83 31.5 60.67 31.92 61.39 32.4 61.97 32.95 62.39 33.54 62.65 34.16 62.73 34.8 62.65 35.43 62.39 36.05 61.97 36.64 61.39 37.19 60.67 37.68 Z"/><path class="hidden" d="M48.63 54.38 48.71 53.74 48.97 53.12 49.39 52.53 49.97 51.99 50.69 51.5 51.53 51.08 52.48 50.75 53.5 50.51 54.58 50.36 55.68 50.31 56.78 50.36 57.86 50.51 58.88 50.75 59.83 51.08 60.67 51.5 61.39 51.99 61.97 52.53 62.39 53.12 62.65 53.74 62.73 54.38"/><path pathLength="1" class="fine" d="M62.73 51.12 62.65 51.75 62.39 52.37 61.97 52.96 61.39 53.51 60.67 54 59.83 54.41 58.88 54.74 57.86 54.99 56.78 55.14 55.68 55.19 54.58 55.14 53.5 54.99 52.48 54.74 51.53 54.41 50.69 54 49.97 53.51 49.39 52.96 48.97 52.37 48.71 51.75 48.63 51.12"/><path pathLength="1" class="fine" d="M62.73 47.85 62.65 48.49 62.39 49.11 61.97 49.7 61.39 50.25 60.67 50.73 59.83 51.15 58.88 51.48 57.86 51.73 56.78 51.87 55.68 51.92 54.58 51.87 53.5 51.73 52.48 51.48 51.53 51.15 50.69 50.73 49.97 50.25 49.39 49.7 48.97 49.11 48.71 48.49 48.63 47.85"/><path pathLength="1" class="fine" d="M62.73 44.59 62.65 45.22 62.39 45.85 61.97 46.44 61.39 46.98 60.67 47.47 59.83 47.88 58.88 48.22 57.86 48.46 56.78 48.61 55.68 48.66 54.58 48.61 53.5 48.46 52.48 48.22 51.53 47.88 50.69 47.47 49.97 46.98 49.39 46.44 48.97 45.85 48.71 45.22 48.63 44.59"/><path pathLength="1" class="fine" d="M62.73 41.32 62.65 41.96 62.39 42.58 61.97 43.17 61.39 43.72 60.67 44.2 59.83 44.62 58.88 44.95 57.86 45.2 56.78 45.35 55.68 45.4 54.58 45.35 53.5 45.2 52.48 44.95 51.53 44.62 50.69 44.2 49.97 43.72 49.39 43.17 48.97 42.58 48.71 41.96 48.63 41.32"/><path pathLength="1" class="fine" d="M62.73 38.06 62.65 38.7 62.39 39.32 61.97 39.91 61.39 40.45 60.67 40.94 59.83 41.35 58.88 41.69 57.86 41.93 56.78 42.08 55.68 42.13 54.58 42.08 53.5 41.93 52.48 41.69 51.53 41.35 50.69 40.94 49.97 40.45 49.39 39.91 48.97 39.32 48.71 38.7 48.63 38.06"/><path pathLength="1" d="M62.73 34.8 62.73 54.38 M48.63 34.8 48.63 54.38"/><path pathLength="1" d="M62.73 54.38 62.65 55.02 62.39 55.64 61.97 56.23 61.39 56.77 60.67 57.26 59.83 57.67 58.88 58.01 57.86 58.25 56.78 58.4 55.68 58.45 54.58 58.4 53.5 58.25 52.48 58.01 51.53 57.67 50.69 57.26 49.97 56.77 49.39 56.23 48.97 55.64 48.71 55.02 48.63 54.38"/><path pathLength="1" d="M60.67 37.68 59.83 38.09 58.88 38.42 57.86 38.67 56.78 38.82 55.68 38.87 54.58 38.82 53.5 38.67 52.48 38.42 51.53 38.09 50.69 37.68 49.97 37.19 49.39 36.64 48.97 36.05 48.71 35.43 48.63 34.8 48.71 34.16 48.97 33.54 49.39 32.95 49.97 32.4 50.69 31.92 51.53 31.5 52.48 31.17 53.5 30.92 54.58 30.77 55.68 30.72 56.78 30.77 57.86 30.92 58.88 31.17 59.83 31.5 60.67 31.92 61.39 32.4 61.97 32.95 62.39 33.54 62.65 34.16 62.73 34.8 62.65 35.43 62.39 36.05 61.97 36.64 61.39 37.19 60.67 37.68"/><path class="face face-- face--left" d="M78.12 60.86 78.03 61.5 77.77 62.12 77.35 62.71 76.77 63.25 76.05 63.74 75.21 64.15 74.26 64.49 73.24 64.73 72.16 64.88 71.06 64.93 69.96 64.88 68.88 64.73 67.86 64.49 66.91 64.15 66.07 63.74 65.35 63.25 64.78 62.71 64.35 62.12 64.09 61.5 64.01 60.86 64.01 47.8 64.09 48.44 64.35 49.06 64.78 49.65 65.35 50.2 66.07 50.68 66.91 51.1 67.86 51.43 68.88 51.68 69.96 51.83 71.06 51.88 72.16 51.83 73.24 51.68 74.26 51.43 75.21 51.1 76.05 50.68 76.77 50.2 77.35 49.65 77.77 49.06 78.03 48.44 78.12 47.8 Z"/><path class="face face-- face--top" d="M76.05 50.68 75.21 51.1 74.26 51.43 73.24 51.68 72.16 51.83 71.06 51.88 69.96 51.83 68.88 51.68 67.86 51.43 66.91 51.1 66.07 50.68 65.35 50.2 64.78 49.65 64.35 49.06 64.09 48.44 64.01 47.8 64.09 47.17 64.35 46.54 64.78 45.95 65.35 45.41 66.07 44.92 66.91 44.51 67.86 44.17 68.88 43.93 69.96 43.78 71.06 43.73 72.16 43.78 73.24 43.93 74.26 44.17 75.21 44.51 76.05 44.92 76.77 45.41 77.35 45.95 77.77 46.54 78.03 47.17 78.12 47.8 78.03 48.44 77.77 49.06 77.35 49.65 76.77 50.2 76.05 50.68 Z"/><path class="hidden" d="M64.01 60.86 64.09 60.22 64.35 59.6 64.78 59.01 65.35 58.47 66.07 57.98 66.91 57.56 67.86 57.23 68.88 56.99 69.96 56.84 71.06 56.79 72.16 56.84 73.24 56.99 74.26 57.23 75.21 57.56 76.05 57.98 76.77 58.47 77.35 59.01 77.77 59.6 78.03 60.22 78.12 60.86"/><path pathLength="1" class="fine" d="M78.12 57.6 78.03 58.23 77.77 58.85 77.35 59.44 76.77 59.99 76.05 60.48 75.21 60.89 74.26 61.22 73.24 61.47 72.16 61.62 71.06 61.67 69.96 61.62 68.88 61.47 67.86 61.22 66.91 60.89 66.07 60.48 65.35 59.99 64.78 59.44 64.35 58.85 64.09 58.23 64.01 57.6"/><path pathLength="1" class="fine" d="M78.12 54.33 78.03 54.97 77.77 55.59 77.35 56.18 76.77 56.73 76.05 57.21 75.21 57.63 74.26 57.96 73.24 58.21 72.16 58.35 71.06 58.4 69.96 58.35 68.88 58.21 67.86 57.96 66.91 57.63 66.07 57.21 65.35 56.73 64.78 56.18 64.35 55.59 64.09 54.97 64.01 54.33"/><path pathLength="1" class="fine" d="M78.12 51.07 78.03 51.7 77.77 52.33 77.35 52.92 76.77 53.46 76.05 53.95 75.21 54.36 74.26 54.7 73.24 54.94 72.16 55.09 71.06 55.14 69.96 55.09 68.88 54.94 67.86 54.7 66.91 54.36 66.07 53.95 65.35 53.46 64.78 52.92 64.35 52.33 64.09 51.7 64.01 51.07"/><path pathLength="1" d="M78.12 47.8 78.12 60.86 M64.01 47.8 64.01 60.86"/><path pathLength="1" d="M78.12 60.86 78.03 61.5 77.77 62.12 77.35 62.71 76.77 63.25 76.05 63.74 75.21 64.15 74.26 64.49 73.24 64.73 72.16 64.88 71.06 64.93 69.96 64.88 68.88 64.73 67.86 64.49 66.91 64.15 66.07 63.74 65.35 63.25 64.78 62.71 64.35 62.12 64.09 61.5 64.01 60.86"/><path pathLength="1" d="M76.05 50.68 75.21 51.1 74.26 51.43 73.24 51.68 72.16 51.83 71.06 51.88 69.96 51.83 68.88 51.68 67.86 51.43 66.91 51.1 66.07 50.68 65.35 50.2 64.78 49.65 64.35 49.06 64.09 48.44 64.01 47.8 64.09 47.17 64.35 46.54 64.78 45.95 65.35 45.41 66.07 44.92 66.91 44.51 67.86 44.17 68.88 43.93 69.96 43.78 71.06 43.73 72.16 43.78 73.24 43.93 74.26 44.17 75.21 44.51 76.05 44.92 76.77 45.41 77.35 45.95 77.77 46.54 78.03 47.17 78.12 47.8 78.03 48.44 77.77 49.06 77.35 49.65 76.77 50.2 76.05 50.68"/><path class="face face--accent face--left" d="M93.5 67.34 93.41 67.98 93.15 68.6 92.73 69.19 92.15 69.73 91.43 70.22 90.59 70.63 89.64 70.97 88.62 71.21 87.54 71.36 86.44 71.41 85.34 71.36 84.26 71.21 83.24 70.97 82.29 70.63 81.45 70.22 80.73 69.73 80.16 69.19 79.73 68.6 79.47 67.98 79.39 67.34 79.39 64.08 79.47 64.71 79.73 65.33 80.16 65.92 80.73 66.47 81.45 66.96 82.29 67.37 83.24 67.7 84.26 67.95 85.34 68.1 86.44 68.15 87.54 68.1 88.62 67.95 89.64 67.7 90.59 67.37 91.43 66.96 92.15 66.47 92.73 65.92 93.15 65.33 93.41 64.71 93.5 64.08 Z"/><path class="face face--accent face--top" d="M91.43 66.96 90.59 67.37 89.64 67.7 88.62 67.95 87.54 68.1 86.44 68.15 85.34 68.1 84.26 67.95 83.24 67.7 82.29 67.37 81.45 66.96 80.73 66.47 80.16 65.92 79.73 65.33 79.47 64.71 79.39 64.08 79.47 63.44 79.73 62.82 80.16 62.23 80.73 61.68 81.45 61.2 82.29 60.78 83.24 60.45 84.26 60.2 85.34 60.05 86.44 60 87.54 60.05 88.62 60.2 89.64 60.45 90.59 60.78 91.43 61.2 92.15 61.68 92.73 62.23 93.15 62.82 93.41 63.44 93.5 64.08 93.41 64.71 93.15 65.33 92.73 65.92 92.15 66.47 91.43 66.96 Z"/><path class="hidden" d="M79.39 67.34 79.47 66.7 79.73 66.08 80.16 65.49 80.73 64.95 81.45 64.46 82.29 64.04 83.24 63.71 84.26 63.47 85.34 63.32 86.44 63.27 87.54 63.32 88.62 63.47 89.64 63.71 90.59 64.04 91.43 64.46 92.15 64.95 92.73 65.49 93.15 66.08 93.41 66.7 93.5 67.34"/><path pathLength="1" class="signal" d="M93.5 64.08 93.5 67.34 M79.39 64.08 79.39 67.34"/><path pathLength="1" class="signal" d="M93.5 67.34 93.41 67.98 93.15 68.6 92.73 69.19 92.15 69.73 91.43 70.22 90.59 70.63 89.64 70.97 88.62 71.21 87.54 71.36 86.44 71.41 85.34 71.36 84.26 71.21 83.24 70.97 82.29 70.63 81.45 70.22 80.73 69.73 80.16 69.19 79.73 68.6 79.47 67.98 79.39 67.34"/><path pathLength="1" class="signal" d="M91.43 66.96 90.59 67.37 89.64 67.7 88.62 67.95 87.54 68.1 86.44 68.15 85.34 68.1 84.26 67.95 83.24 67.7 82.29 67.37 81.45 66.96 80.73 66.47 80.16 65.92 79.73 65.33 79.47 64.71 79.39 64.08 79.47 63.44 79.73 62.82 80.16 62.23 80.73 61.68 81.45 61.2 82.29 60.78 83.24 60.45 84.26 60.2 85.34 60.05 86.44 60 87.54 60.05 88.62 60.2 89.64 60.45 90.59 60.78 91.43 61.2 92.15 61.68 92.73 62.23 93.15 62.82 93.41 63.44 93.5 64.08 93.41 64.71 93.15 65.33 92.73 65.92 92.15 66.47 91.43 66.96"/><path class="hidden" d="M40.3 14.59 55.68 27.6 71.06 40.6 86.44 51.12"/><path pathLength="1" class="signal" d="M78.13 47.76 86.44 53.52 94.76 47.76"/></svg>
           </div>
           <h3>Lowest Dues in the Country</h3>
           <p>Our dues structure is one of the lowest in the country — keeping more money in the pockets of working Americans.</p>
@@ -192,51 +242,44 @@
       </div>
     </section>
 
-    <!-- ============ INDUSTRIES MARQUEE ============ -->
-    <section class="industries" id="industries">
-      <div class="section__head section__head--center reveal">
+    <!-- Industries, one live drawing surface across all five environments -->
+    <section class="section industries" id="industries">
+      <div class="section__head reveal">
+        <span class="chapter" aria-hidden="true">03</span>
         <span class="section__index mono">[ 03 / Industries ]</span>
-        <h2 class="section__title">Representing the U.S. labor force</h2>
+        <h2 class="section__title">Representing the<br /><em>U.S. labor force</em></h2>
         <p class="section__sub">Across the industries that keep the country moving.</p>
       </div>
-      <div class="marquee" aria-hidden="true">
-        <div class="marquee__track">
-          <span>Building &amp; Trades</span><i>◆</i>
-          <span>Manufacturing Plants</span><i>◆</i>
-          <span>Warehousing &amp; Distribution</span><i>◆</i>
-          <span>Grocery Store Employees</span><i>◆</i>
-          <span>Rail&#8209;Car Restoration</span><i>◆</i>
-          <span>Construction Trades</span><i>◆</i>
-          <span>Building &amp; Trades</span><i>◆</i>
-          <span>Manufacturing Plants</span><i>◆</i>
-          <span>Warehousing &amp; Distribution</span><i>◆</i>
-          <span>Grocery Store Employees</span><i>◆</i>
-          <span>Rail&#8209;Car Restoration</span><i>◆</i>
-          <span>Construction Trades</span><i>◆</i>
+      <div class="reel">
+      <div class="trades reveal">
+        <div class="trades__menu" role="group" aria-label="Choose an industry">
+          <button type="button" aria-pressed="true" aria-controls="trade-figure"><span class="mono" aria-hidden="true">01</span>Warehousing &amp; Distribution</button>
+          <button type="button" aria-pressed="false" aria-controls="trade-figure"><span class="mono" aria-hidden="true">02</span>Manufacturing Plants</button>
+          <button type="button" aria-pressed="false" aria-controls="trade-figure"><span class="mono" aria-hidden="true">03</span>Building &amp; Construction Trades</button>
+          <button type="button" aria-pressed="false" aria-controls="trade-figure"><span class="mono" aria-hidden="true">04</span>Rail-Car Restoration</button>
+          <button type="button" aria-pressed="false" aria-controls="trade-figure"><span class="mono" aria-hidden="true">05</span>Grocery Store Employees</button>
+          <button type="button" aria-pressed="false" aria-controls="trade-figure"><span class="mono" aria-hidden="true">06</span>Transportation</button>
         </div>
+        <figure class="trades__plate" id="trade-figure">
+          <div class="trades__stage corners">
+            <canvas id="trade-scene" aria-hidden="true"></canvas>
+            <div class="reticle" aria-hidden="true"></div>
+          </div>
+          <figcaption class="mono" aria-live="polite" aria-atomic="true">Fig. 03.01 — Warehousing &amp; Distribution</figcaption>
+        </figure>
       </div>
-      <div class="marquee marquee--reverse" aria-hidden="true">
-        <div class="marquee__track">
-          <span>No Craft Jurisdictional Lines</span><i>·</i>
-          <span>No Geographical Boundaries</span><i>·</i>
-          <span>Membership&#8209;At&#8209;Large</span><i>·</i>
-          <span>NLRB Recognized</span><i>·</i>
-          <span>U.S. Dept. of Labor Registered</span><i>·</i>
-          <span>No Craft Jurisdictional Lines</span><i>·</i>
-          <span>No Geographical Boundaries</span><i>·</i>
-          <span>Membership&#8209;At&#8209;Large</span><i>·</i>
-          <span>NLRB Recognized</span><i>·</i>
-          <span>U.S. Dept. of Labor Registered</span><i>·</i>
-        </div>
       </div>
     </section>
 
     <!-- ============ HOW WE WORK ============ -->
     <section class="section how" id="how">
       <div class="section__head reveal">
+        <span class="chapter" aria-hidden="true">04</span>
         <span class="section__index mono">[ 04 / How We Work ]</span>
         <h2 class="section__title">How we work<br /><em>for our members</em></h2>
       </div>
+      <div class="how__track">
+      <span class="how__lamp" aria-hidden="true"></span>
       <ol class="how__list">
         <li class="how__item reveal">
           <span class="mono how__num">/ 01</span>
@@ -267,10 +310,13 @@
           </div>
         </li>
       </ol>
+      </div>
     </section>
 
     <!-- ============ QUOTE ============ -->
     <section class="quote">
+      <div class="quote__stage">
+      <div class="quote__flag" aria-hidden="true"></div>
       <div class="quote__inner reveal">
         <span class="quote__mark" aria-hidden="true">“</span>
         <blockquote>
@@ -280,40 +326,96 @@
         </blockquote>
         <cite class="mono">— Ronald Reagan</cite>
       </div>
+      </div>
     </section>
 
-    <!-- ============ CONTACT ============ -->
+    <!-- ============ CONTACT — the last sheet: a lit dispatch table and its title block ============ -->
     <section class="section contact" id="contact">
+      <div class="contact__layout">
       <div class="section__head reveal">
+        <span class="chapter" aria-hidden="true">05</span>
         <span class="section__index mono">[ 05 / Contact ]</span>
         <h2 class="section__title">Contact <em>us</em></h2>
         <p class="section__sub">Talk to a real person about representation that fits your workplace.</p>
       </div>
-      <div class="contact__grid">
-        <a class="contact-card corners reveal" href="https://maps.apple.com/?q=3002+Homer+M+Adams+Pkwy,+Alton,+IL+62002" target="_blank" rel="noopener">
-          <span class="mono contact-card__label">Address</span>
-          <span class="contact-card__value">3002 Homer M Adams Pkwy<br />Alton, IL 62002</span>
-          <span class="mono contact-card__hint">Open in Maps ↗</span>
-        </a>
-        <a class="contact-card corners reveal" style="--d:.08s" href="tel:+16184622447">
-          <span class="mono contact-card__label">Phone</span>
-          <span class="contact-card__value">618&#8209;462&#8209;2447</span>
-          <span class="mono contact-card__hint">Tap to call ↗</span>
-        </a>
-        <div class="contact-card corners reveal" style="--d:.16s">
-          <span class="mono contact-card__label">Fax</span>
-          <span class="contact-card__value">618&#8209;462&#8209;5579</span>
-          <span class="mono contact-card__hint">&nbsp;</span>
+
+      <figure class="dispatch reveal" data-dispatch>
+        <div class="dispatch__stage">
+          <canvas class="dispatch__ground" aria-hidden="true"></canvas>
+          <canvas class="dispatch__canvas" aria-hidden="true"></canvas>
+          <div class="headquarters__frame dispatch__fallback">
+            <img src="assets/us-wire.svg" alt="United States" width="1024" height="610" loading="lazy" />
+            <svg class="network" viewBox="0 0 1024 610" aria-hidden="true" fill="none">
+              <g class="network__lines">
+                <path style="--order:0" pathLength="100" d="M177 73 Q382 38 589.7 279.7"/>
+                <path style="--order:1" pathLength="100" d="M138 253 Q364 131 589.7 279.7"/>
+                <path style="--order:2" pathLength="100" d="M168 333 Q422 179 589.7 279.7"/>
+                <path style="--order:3" pathLength="100" d="M379 261 Q473 207 589.7 279.7"/>
+                <path style="--order:4" pathLength="100" d="M479 444 Q562 302 589.7 279.7"/>
+                <path style="--order:0" pathLength="100" d="M542 167 Q546 187 589.7 279.7"/>
+                <path style="--order:1" pathLength="100" d="M622 222 Q582 231 589.7 279.7"/>
+                <path style="--order:2" pathLength="100" d="M684 369 Q654 285 589.7 279.7"/>
+                <path style="--order:3" pathLength="100" d="M745 459 Q682 298 589.7 279.7"/>
+                <path style="--order:4" pathLength="100" d="M778 255 Q652 210 589.7 279.7"/>
+                <path style="--order:0" pathLength="100" d="M844 173 Q682 144 589.7 279.7"/>
+                <path style="--order:1" pathLength="100" d="M284 229 Q430 161 589.7 279.7"/>
+              </g>
+              <g transform="translate(589.7,279.7)" stroke="#ff6378">
+                <circle class="hq-pulse" r="22" stroke-width="2"/>
+                <circle r="14" stroke-width="2"/><circle r="7" fill="#fff"/>
+                <path d="M10 -10 63 -100h142" stroke-width="2"/>
+                <rect x="61" y="-143" width="151" height="42" fill="#081120" stroke="none"/>
+                <text x="72" y="-114" stroke="none" fill="#f4f6fa" font-size="25" font-family="monospace">ALTON, IL</text>
+              </g>
+            </svg>
+          </div>
+          <div class="dispatch__tag" aria-hidden="true">
+            <span class="dispatch__tag-box"><b>HQ</b>Alton, IL</span>
+          </div>
+          <div class="dispatch__hud mono" aria-hidden="true">
+            <span class="dispatch__fig">[ Fig. 05 ]</span>
+            <span class="dispatch__coords">38.89° N &nbsp; 90.18° W</span>
+            <span class="dispatch__north"><svg viewBox="0 0 16 22" width="11" height="15"><path d="M8 1 14 21 8 16 2 21Z" fill="none" stroke="currentColor"/><path d="M8 1 8 16 2 21Z" fill="currentColor"/></svg> N<em> &nbsp;·&nbsp; Not to scale</em></span>
+          </div>
         </div>
-        <div class="contact-card corners reveal" style="--d:.24s">
-          <span class="mono contact-card__label">Office Hours</span>
-          <span class="contact-card__value">Mon – Fri<br />9:00 AM – 5:00 PM CST</span>
-          <span class="mono contact-card__hint">Central Standard Time</span>
+        <figcaption class="mono">CIU Headquarters &nbsp; / &nbsp; Alton, Illinois</figcaption>
+      </figure>
+
+      <div class="sheet-wrap reveal">
+      <address class="sheet">
+        <a class="sheet__cell sheet__call" href="tel:+16184622447" aria-label="Call 618-462-2447">
+          <span class="sheet__label mono"><b aria-hidden="true">01</b>Phone</span>
+          <span class="sheet__number" aria-hidden="true"><span class="odo" style="--n:6;--i:0"><span class="odo__ghost">6</span><span class="odo__strip">0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9&#10;0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9</span></span><span class="odo" style="--n:1;--i:1"><span class="odo__ghost">1</span><span class="odo__strip">0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9&#10;0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9</span></span><span class="odo" style="--n:8;--i:2"><span class="odo__ghost">8</span><span class="odo__strip">0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9&#10;0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9</span></span><i class="odo__sep"></i><span class="odo" style="--n:4;--i:3"><span class="odo__ghost">4</span><span class="odo__strip">0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9&#10;0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9</span></span><span class="odo" style="--n:6;--i:4"><span class="odo__ghost">6</span><span class="odo__strip">0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9&#10;0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9</span></span><span class="odo" style="--n:2;--i:5"><span class="odo__ghost">2</span><span class="odo__strip">0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9&#10;0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9</span></span><i class="odo__sep"></i><span class="odo" style="--n:2;--i:6"><span class="odo__ghost">2</span><span class="odo__strip">0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9&#10;0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9</span></span><span class="odo" style="--n:4;--i:7"><span class="odo__ghost">4</span><span class="odo__strip">0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9&#10;0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9</span></span><span class="odo" style="--n:4;--i:8"><span class="odo__ghost">4</span><span class="odo__strip">0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9&#10;0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9</span></span><span class="odo" style="--n:7;--i:9"><span class="odo__ghost">7</span><span class="odo__strip">0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9&#10;0&#10;1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9</span></span></span>
+          <span class="sheet__go"><span class="mono">Tap to call</span><span class="sheet__orb"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span></span>
+        </a>
+        <a class="sheet__cell sheet__link" href="https://maps.apple.com/?q=3002+Homer+M+Adams+Pkwy,+Alton,+IL+62002" target="_blank" rel="noopener">
+          <span class="sheet__label mono"><b aria-hidden="true">02</b>Address</span>
+          <span class="sheet__value">3002 Homer M Adams Pkwy<br />Alton, IL 62002</span>
+          <span class="sheet__hint mono">Open in Maps ↗</span>
+        </a>
+        <div class="sheet__cell">
+          <span class="sheet__label mono"><b aria-hidden="true">03</b>Office Hours</span>
+          <span class="sheet__value">Mon – Fri<br />9:00 AM – 5:00 PM CST</span>
+          <span class="sheet__hint mono">Central Standard Time</span>
         </div>
+        <div class="sheet__cell">
+          <span class="sheet__label mono"><b aria-hidden="true">04</b>Fax</span>
+          <span class="sheet__value">618&#8209;462&#8209;5579</span>
+        </div>
+        <div class="sheet__cell sheet__now" data-alton>
+          <span class="sheet__label mono"><b aria-hidden="true">05</b>Now in Alton</span>
+          <span class="sheet__clock"><span data-alton-time>Central</span><small data-alton-zone>Time</small></span>
+          <span class="sheet__status mono" data-alton-status hidden><i></i><span data-alton-text></span></span>
+        </div>
+        <div class="sheet__strip mono" aria-hidden="true">
+          <span>Congress of Independent Unions</span>
+          <span>Sheet 05 / 05</span>
+          <span>Est. 1958</span>
+        </div>
+      </address>
       </div>
-      <div class="contact__cta reveal">
-        <a class="btn btn--solid btn--lg" href="tel:+16184622447">Call 618-462-2447 <span class="btn__arrow">→</span></a>
       </div>
+      <p class="signoff mono reveal">Independent since 1958</p>
     </section>
   </main>
 
@@ -321,7 +423,7 @@
   <footer class="footer">
     <div class="footer__top">
       <div class="footer__brand">
-        <img class="footer__logo" src="assets/ciu-logo.png" alt="" aria-hidden="true" />
+        <img class="footer__logo" src="assets/ciu-logo-small.png" width="171" height="128" alt="" aria-hidden="true" loading="lazy" />
         <div>
           <strong>Congress of Independent Unions</strong>
           <p>Presenting new ideas in the growing independent labor movement since 1958.</p>
@@ -347,13 +449,11 @@
     </div>
   </footer>
 
-  <!-- custom cursor (desktop, fine pointers only) -->
-  <div class="cursor" id="cursor" aria-hidden="true">
-    <span class="cursor__dot"></span>
-    <span class="cursor__ring"></span>
-  </div>
-
+  <script src="js/frame.js" defer></script>
   <script src="js/hero-scene.js" defer></script>
+  <script src="js/industries.js" defer></script>
+  <script src="js/contact-map.js" defer></script>
   <script src="js/main.js" defer></script>
+  <script src="js/film.js" defer></script>
 </body>
 </html>

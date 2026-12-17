@@ -1,0 +1,32 @@
+/* Self-hosted type (SIL Open Font License, see fonts/OFL-*.txt).
+   Latin subsets in WOFF2: the opening title no longer reflows when a webfont
+   arrives from a third-party server, and the site works offline as designed. */
+@font-face {
+  font-family: "Rajdhani"; font-style: normal; font-weight: 300; font-display: swap;
+  src: url("../fonts/Rajdhani-Light.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Rajdhani"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("../fonts/Rajdhani-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Rajdhani"; font-style: normal; font-weight: 500; font-display: swap;
+  src: url("../fonts/Rajdhani-Medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Rajdhani"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("../fonts/Rajdhani-SemiBold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Nunito Sans"; font-style: normal; font-weight: 200 600; font-display: swap;
+  src: url("../fonts/NunitoSans-var.woff2") format("woff2-variations"),
+       url("../fonts/NunitoSans-var.woff2") format("woff2");
+}
+@font-face {
+  font-family: "DM Mono"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("../fonts/DMMono-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "DM Mono"; font-style: normal; font-weight: 500; font-display: swap;
+  src: url("../fonts/DMMono-Medium.woff2") format("woff2");
+}

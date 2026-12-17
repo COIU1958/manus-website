@@ -1,4 +1,176 @@
-# Congress of Independent Unions — Website
+# Opus 5.5 v4 — CIU website
+
+## Performance pass (December 16, 2026)
+
+The cursor and the scroll effects lagged because nearly everything shared one busy main thread. Nothing looks different; the same frames now cost far less. The files as they were before this pass are in `versions/2026-12-16-before-performance-pass/`.
+
+- **The hero yard renders in a worker.** It issues about 80,000 canvas calls a frame. `js/hero-scene.js` now keeps all drawing in `yardScene()`, which touches no DOM, and hands the canvas to a worker (OffscreenCanvas), so the cursor, scrolling and the rest of the page never wait on it. The page side at the end of the file reads the scroll position, pointer and sizes and posts them to the scene. Where a browser can't do this, with `?debug` (for `window.TUNE`), or if the worker fails, the yard runs on the page as before. **When editing `yardScene()`, don't use `document`, `window` or `location` in it**; add what it needs to the `host` object instead. It works opened from disk too.
+- **One frame loop for scroll and pointer effects** (`js/frame.js`, loaded first). Each effect reads layout in `measure()` and writes in `mutate()`; every measure of a frame runs before any write, so the page lays out once a frame instead of once per script. It's used by `js/main.js`, `js/film.js` and the hero. New scroll- or pointer-linked effects should use `CIU_FRAME.follow({ measure, mutate })` or `CIU_FRAME.measure()` / `CIU_FRAME.mutate()` rather than their own scroll listener. Before, there were about 4 forced layouts and 7 style recalculations per scrolled frame.
+- **Cursor.** The crosshair is now the system cursor, drawn from `assets/cursor/crosshair.png` (`@2x` for Retina), so it moves at hardware speed. The bracket ring and the Call / Open / View / Go and X/Y labels still follow it from `js/film.js`. The ring is four corners moved by transform (no layout), and its easing runs in real time, so it keeps the same pace at 60 Hz, 120 Hz or after a dropped frame. `mix-blend-mode: difference` is gone; it forced an extra full-screen composite every frame. The crosshair has a soft dark edge so it reads on light areas too.
+- **Pointer lights and card tilt.** The lights over the Why CIU cards, the About figure and the Industries plate are now fixed gradients moved by transform, so they no longer repaint. The card tilt properties (`--rx`, `--ry`, `--lift`) are registered as non-inherited (`@property` in `css/film.css`), so a tilt restyles the card alone, not the hundreds of paths in its drawing. All of these update at most once per frame.
+- **Smaller fixes.** The progress bar scales by transform, not width. The flag folds behind the quote drift by transform instead of `background-position`, which repainted the flag every frame of the held quote. The hero headline's rack-focus blur runs on its own layer. The leader line to the phone number redraws only when it moves.
+- **Loading.** The contact map is built when the page is idle after load, or as the section comes within a screen and a half, instead of while the page first loads; the static SVG map stands in until then. The nav and footer logo is an 18 KB copy (`assets/ciu-logo-small.png`) instead of the 52 KB 800 × 600 original. The About illustration has 800 / 1200 px versions with `srcset` (71 KB instead of 115 KB on a 1440 px Retina screen). Nunito Sans is preloaded with the other fonts.
+
+Measured in headless Chrome at 1440 × 900 (relative figures; absolute times on a real Mac are lower):
+
+| | Before | After |
+|---|---|---|
+| Main-thread work while scrolling the whole page | 11.4 s | 6.8 s |
+| Script while scrolling | 1.3 s | 0.45 s |
+| Main-thread work, 120 pointer moves over the hero | 8.4 s | 2.0 s |
+| Style recalculation, moving over a Why CIU card | 176 ms | 60 ms |
+| DOMContentLoaded | 650–710 ms | 200–230 ms |
+| Long tasks in the first 3 s | 40 | 1–2 |
+
+Checked in Chrome at 1440 × 900 and 390 × 844 (touch), with reduced motion, with `?debug`, opened from disk, and with the worker forced to fail. No console errors.
+
+---
+
+## v4 changes
+
+
+Built on December 16, 2026 from `Opus 5.5 v3`, which is left untouched beside it. Six changes; everything else is as in v3 (described below).
+
+- **Industries scrolls normally.** The section is no longer held while the page scrolls through the plates. Click, tap or the arrow keys switch plates; while the plate is on screen it advances by itself every 7 seconds (the line under the current name shows the time), pausing on hover or focus. With reduced motion it only changes on click. `js/film.js` (`reel()`), `css/film.css`.
+- **Transportation (06).** A sixth industry and plate, drawn in the same isometric set as the others (`transportation()` in `js/industries.js`): a freight terminal at night with the dock wall and its doors (one open and lit, one rolling up and down), a trailer backed in at the far door, a red tractor-trailer idling in the lane with exhaust drifting back, a driver in a cap and vest walking the pre-trip with a flashlight on the steer tire, and a spotter waving the lane clear with lit wands. On phones the menu is three rows of two.
+- **How We Work diamond.** The marker on the track now sits on the track's centre line. It had inherited `transform-origin: 50% 0` from the old hover bar, so rotating it 45° swung it about 4px left. `css/cinema.css`.
+- **Contact.** From 1200px wide, the right-hand column (heading and title block) now ends on the map's bottom frame line. The phone cell is compact (the number and the call button share a row, "Tap to call" sits opposite the label) and takes whatever height the other cells leave; on shorter windows the cells tighten, and below 790px tall the bottom strip is dropped. The "Office hours now" line no longer runs past its cell at 1200–1680px. `css/contact.css`.
+- **Footer.** The large outlined "Congress of Independent Unions" line across the footer is removed (markup, `credits()` in `js/film.js`, styles in `css/film.css`); the footer's divider line is back.
+- **Sound.** The Sound button and the yard sound are removed: the button markup, `yardSound()` in `js/film.js`, its styles, and the `ciu:yard` event `js/hero-scene.js` raised only for it. The sound was synthesised in the browser, so there were no audio files to delete.
+
+Checked at 1200 × 800, 1280 × 720, 1366 × 768, 1440 × 900, 1536 × 864, 1680 × 1050, 1920 × 1080, 2560 × 1440, 820 × 1180 and 390 × 844 (touch), with and without reduced motion. No console errors.
+
+---
+
+# Opus 5.5 v3 — CIU website
+
+Built on December 15, 2026 from `Opus 5.5 v2`, which is left untouched beside it. The copy, facts, palette, type and section order are unchanged (the visible text was compared with v2: identical; the one new label is the "Yard sound" button). v3 directs the page as one film: one night shift in the yard, filmed as a single shot, ending at first light over Alton. Contact now has the map on the left and the details on the right.
+
+## Contact: map left, details right
+
+- From 1200px wide, the heading, map and title block share one grid (`.contact__layout`): the dispatch table bleeds off the left edge and stays in frame (sticky) while the heading and title block scroll past on the right. Below 1200px the section stacks as before (heading, map, details); between 981 and 1199px two columns were too tight.
+- The title block is restacked for the column: phone full width, then Address | Office Hours, Fax | Now in Alton, then the strip. The phone number stays on one line, the address on two, "Opens tomorrow at 9:00 AM" on one.
+- `js/contact-map.js` fills ~95% of the narrower stage in the split layout and publishes Alton's screen position (`figure.hq`).
+- Hovering or focusing the phone cell draws a crimson leader line from the Alton beacon to the number (`js/film.js`), alongside the existing lights running into Alton. A faint warm horizon sits behind the table (first light).
+
+## The film (css/film.css, js/film.js)
+
+Everything that moves is scoped to `html.film`, which is only set when the visitor has not asked for reduced motion. Native scrolling throughout: held shots use `position: sticky`, nothing intercepts the wheel, and anchors, keys and phone links work as before. No dependencies.
+
+- **Cold open** (first visit of a session, set by a small script in `<head>`): the yard opens from black inside cinema bars; the lamps switch on near to far (sodium lamps strike, flicker and warm up, LEDs blink twice), the crane floods last, then the bars open as the title lands and the nav fades in. About 3 seconds, runs in CSS on its own, and any click, key, focus or scroll ends it at once. `js/hero-scene.js` gained `power()` for the lamps and a `ciu:yard` event when the crane picks up or sets down a container.
+- **Rack focus**: the hero headline blurs as the camera pushes in. The crimson rule under the yard draws straight into the stats line.
+- **Title cards**: section titles rise line by line through a mask; on desktop their tracking closes in; crimson words land with a glow. Drawing labels (`[ 01 / About ]`, figure captions) decode character by character (screen readers get the plain text).
+- **Chapter numerals**: large outlined 01–05 behind each heading, on a slower parallax, turning crimson while their section is on screen.
+- **Timecode**: under the right rail, a running 24 fps timecode for the page as a 4:58 reel, with the current chapter (desktop only).
+- **Reticle cursor** (mouse only): a crosshair with labels (Call, Open, View, Go), brackets that frame links and buttons, and screen coordinates over the drawings. Moving grain, a soft vignette, and pointer light on the About figure and the Industries plate.
+- **Stats**: numbers roll in like the phone number; "$0" lands with a glow; a grid of 50 dots lights one per state.
+- **About**: the illustration holds and slowly pushes in while the text scrolls; "not affiliated with the AFL‑CIO" and "individuals, not numbers" underline in crimson as they reach the reading line.
+- **Why CIU**: cards are dealt onto the table in perspective; on hover they tilt toward the pointer and the symbols separate into layers.
+- **Industries**: on desktop the section holds while scrolling runs through the five plates (about 0.7 screen of scroll each), with a progress line on the active item. Clicking, tapping or arrow keys still go straight to any plate and the page follows. Plates change behind a crimson scan line that cuts away the old plate; the caption reveals. On smaller screens the plates auto-advance every 7 seconds while on screen, pausing on hover or focus. `js/industries.js` emits `trades:before` / `trades:after` and exposes `window.CIU_TRADES`.
+- **How We Work**: the progress line is now a track (rails and ties) with a headlamp running down it; each step's marker flashes like a signal as the light passes.
+- **Quote**: a held shot. The cinema bars close, the flag deepens, the quote brightens word by word with scroll, then the attribution lands.
+- **End credits**: the footer carries the full name across the width in outline, filling as the page reaches its end (hidden on phones, where the footer heading already spans the width).
+- **Yard sound** (off by default, desktop nav): synthesised with Web Audio, no files: diesel rumble, the hum of the floods, air over the yard, and a steel clank each time the crane sets a container down. Quieter once you leave the yard.
+
+## Type
+
+Rajdhani, Nunito Sans and DM Mono are now self-hosted Latin subsets in `fonts/` (WOFF2, SIL Open Font License, see `fonts/OFL-*.txt`) instead of Google Fonts, so the opening title doesn't reflow when a webfont arrives and the site works offline. The title faces are preloaded when served over http(s).
+
+## Fallbacks and checks
+
+- Reduced motion: none of the above moves; the page behaves as v2 with the new contact layout, numerals and credits. JavaScript off: the contact split, credits and fonts still apply; everything else is plain.
+- Reviewed at 1920 × 1080, 1440 × 900, 1100 × 800, 820 × 1180 (touch), 390 × 844 and 360 × 740 (touch), with reduced motion and with JavaScript off. Exercised: cold open, scroll-driven Industries reel, menu click and arrow keys syncing the scroll, scan wipe, card tilt, leader line, sound toggle. No console errors.
+- Preview: `node serve.js` and open http://127.0.0.1:5580/, or open `index.html` directly.
+
+---
+
+# Opus 5.5 v1 — CIU website
+
+Built on December 15, 2026 from `astra 6.3 ciu website v1`, which is left untouched beside it. The copy, layout and section order are unchanged; this version rebuilds the hero's vehicles, redraws the Why CIU symbols, puts people to work in the Industries scenes and adds a finishing pass. The Contact section was redesigned afterwards, as described next.
+
+## Contact section redesign (December 15, 2026)
+
+The Contact section is rebuilt as the last sheet of the drawing set: a lit dispatch table of the country above the set's title block. The facts are unchanged (address, phone, fax, hours); the four cards and the separate call button are replaced.
+
+- **Dispatch table** (`js/contact-map.js`). The lower 48 are laid out on a tilted plain in Canvas 2D, from the same state shapes as `assets/us-wire.svg`, with Alaska and Hawaii tucked in under the Southwest. The dot matrix sweeps outward from Alton with a bright front, coast and frontier lines draw brighter than interior borders, and the twelve lines of reach lift off the plain as arcs (each with a dashed trace on the ground) and land on a beacon over Alton. A light runs down each line on its own rhythm, and each landing sends a ring out from headquarters. As the section scrolls in, the table tilts up from a flat chart; a fine pointer turns it a few degrees. The `HQ Alton, IL` label rides the top of the beacon and hangs to the left when it would run off the screen. Drawing marks sit in the four corners: figure number, coordinates, caption, north arrow and "Not to scale". The lines still illustrate national reach and do not mark office locations.
+- **Title block.** The phone number is the largest type in the section and the whole cell is the call link. Its digits roll in like a counter when the block draws in from the left; on hover the cell floods crimson and every line on the map carries a light into Alton at once. Address, office hours and fax keep their cells, and a fifth shows the current time in Alton (America/Chicago) with "Office hours now · until 5:00 PM" or when the office next opens (it doesn't know about holidays). A strip along the bottom reads Congress of Independent Unions / Sheet 05 / 05 / Est. 1958.
+- **Fallbacks.** Without JavaScript or a canvas, the previous static SVG map is shown in place of the table, the phone number is already set and the time cell reads "Central Time". Reduced motion gets one still frame with every line drawn and no rolling digits.
+- **Cost.** The plain is drawn on its own canvas and is only redrawn while the camera moves or the reveal runs; the beacon, lines and lights are a second, lighter layer. The fade at the far horizon and edges is a CSS mask, not canvas work. Both stop when the section is offscreen or the tab is hidden. Pixel ratio is capped at 1.5, as in the hero. `?debug` exposes `window.CONTACT_MAP` for stepping frames.
+- **Files.** New `css/contact.css` and `js/contact-map.js`; the contact markup in `index.html`; the clock in `js/main.js`. The old contact-card rules were removed from `css/styles.css` and `css/cinema.css`. The files as they were before this change are in `versions/2026-12-15-before-contact-redesign/`.
+- **Checks.** Reviewed at 1920 × 1080, 1440 × 900, 1100 × 2000, 820 (touch), 390 and 360 (touch), with reduced motion and with JavaScript off; keyboard focus reaches the call cell with the name "Call 618-462-2447"; 25 seconds of running animation with no console errors. The other sections render as before.
+
+## What changed in Opus 5.5 v1
+
+### Living hero: vehicles
+
+- **Container flatcars.** 40 ft single-stack container cars at real proportions: 19.6 m over the couplers (the length of Trinity's [40' stand-alone car](https://www.trinityrail.com/railcars/flat-intermodal/40-well-car/), 64 ft 2 in). The deck runs level from end to end 1.25 m (about 4 ft 1 in) above the rail, carried on fish-belly side sills and a centre sill, and each container stands on four corner pedestals with twist locks, its floor 1.33 m above the rail, so the whole box shows above the car. These cars were first built as double-stack well cars with the box 0.27 m above the rail; there the sills hid the lower third of every load and the containers read as sunk into the train, so the well became a deck and the double-stack guides and well bulkheads were removed. Empty cars show an open skeleton deck of cross-bearers and stringers. Box side sills with stiffeners and a load-limit stencil, end platforms with deck plates, crossover handrails, a B-end hand brake, sill steps, couplers and three-piece trucks with spring nests and bearing caps.
+- **Locomotives.** Two original models. The mainline unit is a six-axle wide-cab road locomotive in GE Evolution proportions (22.3 m, 42 in. wheels, flared rear radiator with roof fans, dynamic-brake grids, safety cab and nose, plow, ditch lights, step wells, walkway handrails, fuel tank, three-axle trucks). The crane track is worked by a four-axle low-nose road switcher in EMD GP proportions (18.0 m, Blomberg-style trucks). Neither is a manufacturer's CAD model.
+- **Terminal tractor.** One-seat cab offset to the driver's side, engine hood and stack beside it, amber beacon, coiled air lines, and a lifting fifth wheel that now actually carries the 40 ft yard chassis' upper coupler plate. The chassis has bolsters with twist locks and a tandem slider. The container rides inside the model until the spreader takes it, so it occludes correctly from every side.
+- **Forklift.** A 2.5 t counterbalance truck: LPG cylinder, seated operator in a vest and hard hat, raked overhead guard, and a two-stage mast whose inner channels rise half the carriage travel. Loads are 1200 × 1000 pallets with fork pockets under stretch-wrapped cartons.
+- **Aircraft.** Restyled into the wireframe language: dark skin, light panel edges, a crimson fin and lit cabin windows, with back-face culling.
+- Train spacing, the crane's drop height (the car's container pedestals), exhaust-stack and lamp positions follow the new models. The train waits to move a loaded car until whatever hangs from the hoist, bare spreader or load, is 0.6 m clear of the container tops, and a load held over the track waits high enough to clear the switcher. Head-end lamps show only from in front and markers only from behind, so no light shines through a hood.
+
+### Renderer
+
+- Panels are clipped against the near plane, so a long sill passing beside the camera keeps its visible part instead of vanishing.
+- Runs of line work on one face (hatching, seams, louvres) are merged into one stroke when a model is built. The frame does about the same canvas work as Astra despite the heavier models.
+- Road models gained far/near side passes, a slot for a box-built load, a two-layer draw (running gear, then superstructure) and lifting sections.
+
+### Why CIU symbols
+
+Four new isometric symbols generated on one grid, one scale and one set of line weights, each with a single crimson element: a column standing apart from a linked bloc under its own pennant; contract sheets dimensioned like a drawing; a classical portico knocked out under a prohibition ring and bar; coin stacks stepping down to one crimson coin. Lines draft on, then the face tints and dashed hidden edges settle in. The crimson element glows on hover.
+
+### Industries: people at work
+
+Each of the five isometric scenes has jointed figures doing the work. Arms and legs use two-bone inverse kinematics, so hands stay on the tool or part while it moves. The figures are drawn as solid, shaded bodies in the plates' lighting: tapered limbs with a dark contour and a lit edge, hands and boots, a rounded torso shaded by its surface normals with hips and a belt, a neck, and a head that shows hair, ear or face depending on which way the worker is turned. One light rim traces each whole silhouette so the figure reads against the dark plates. Clothing reads at a glance: fitted hi-vis vests with waist and shoulder bands and an open front, hard hats with a brim that runs out to a peak, rolled sleeves on the press operator and the cashier, the welder's jacket, gauntlets and helmet, and bib aprons with the neck strap and bow at the back. The figures breathe slowly while the scene runs.
+
+- **Warehouse.** A seated forklift driver under an overhead guard that is now an open frame of bars, as on real trucks, so he can be seen through it; a picker checking pallets with a handheld scanner in the far bay, clear of the forklift's lane (the scanner no longer throws a red beam).
+- **Manufacturing.** Cartons leave an erector cabinet through a strip curtain at the head of the line; a packer steadies each new one and smooths its shipping label on while the belt dwells. The press head is drawn after the cartons, so it comes down on top of the one beneath it, which turns red. Finished cartons ride into a shrink tunnel at the end of the belt instead of popping out of sight. The operator stands a step closer to the panel so his hand actually reaches it.
+- **Construction.** An ironworker on the top beam signalling the pick, and a ground worker holding a tagline on the swinging beam from well off to the side.
+- **Rail-car restoration.** A welder in a dark helmet holds the torch on the seam, standing in silhouette against the arc; the bead now runs slowly along the sill with a small weave instead of sweeping the car, and the cable runs from the machine to his hand. An inspector checks the trucks by flashlight.
+- **Grocery.** A stocker lifting stock to the edge of the third shelf, clear of the stock already there. The cashier stands behind the counter at a scanner window set into the counter top, beside the end of the belt rather than in the middle of it: body first, then the counter over his legs, then everything on the counter, then his arms. Each item rides the belt to its end; he takes it in the right hand, sweeps it over the window (it flashes on the beep and the register line lights), passes it to the left hand and drops it into a paper bag. He shifts his weight toward the belt and then toward the bag, and every hand position is within reach.
+
+Every scene paints in about 0.6 to 1.0 ms in the test browser (software rendering, no GPU), about 0.4 ms more than with the earlier stick figures; the scenes repaint at most 25 times a second.
+
+### Finishing pass
+
+- A soft light follows the pointer across the pillar and contact cards (fine pointers only).
+- The contact cards' crimson corner brackets draw in on hover; a `background` shorthand had been wiping them, and the About frame's brackets, since the original build.
+- `text-wrap: pretty` on paragraphs, a themed scrollbar, `theme-color`/`color-scheme`, and share metadata reusing the existing title and description.
+
+### Checks
+
+- Visible text, text nodes and every alt, aria-label, title and meta description string were compared with Astra: identical.
+- Twenty simulated minutes: 15 containers loaded, 3 full cuts departed, consecutive cuts never closer than 6.5 m, no errors.
+- Desktop (1440 × 900), tablet (820 × 1180), phone (390 × 844) and reduced motion were reviewed with no console errors.
+- With the flatcars, the twenty-minute run still gives 15 containers loaded and 3 full cuts departed; every container lands exactly on the pedestals (1.33 m), the hoist and its load stay at least 2.8 m above loaded boxes moving under the crane, and no load is ever over the switcher.
+- All five Industries scenes were reviewed at several times in the cycle and at four times the usual resolution, on desktop and phone and with reduced motion, with no console errors.
+
+## Earlier notes (from Astra)
+
+This is an independent static copy of the CIU website from December 14, 2026. It has no Git remote and does not publish itself. The original site archive is preserved in `original-site-backup/`.
+
+## Open the site
+
+Open the top-level `index.html` in a modern browser. For an optional local HTTP preview, run `node serve.js` from this folder and visit [localhost](http://127.0.0.1:5580/). The site uses relative assets and needs no installation or build. The existing Google Fonts link falls back to system fonts offline.
+
+## GitHub Pages
+
+Keep `index.html`, `css/`, `js/`, `assets/` and the icons at the root of the static site. The copied `.nojekyll` and `CNAME` files are present. The latter points to **www.ciu1958.org** and should only be used for that domain. The archive and the preview server are not required for hosting. No video, hosted graphics library, map tile service, API key or backend is used.
+
+## Motion and artwork
+
+- `js/hero-scene.js` animates the original freight yard. The camera starts wide and moves toward the working crane as the visitor scrolls. The scene has separate mobile framing, occasional rain, steam and moving reflected light. The page uses native scrolling and ordinary anchor links. Touch, keyboard input or scrolling skips the opening title sequence. The existing `?debug` mode holds the camera for manual inspection.
+- `js/industries.js` draws the five isometric scenes on one canvas. Click, tap, or use the arrow, Home and End keys while focused on an industry. The scenes stop when hidden or offscreen.
+- `js/main.js` handles navigation, keyboard interaction, chapter progress, counters and visibility. The mobile menu closes with Escape. Both canvases and the CSS transitions respect the system's reduced-motion setting.
+- `css/cinema.css` provides the sticky transition, worker outline reveal, animated diagrams, timeline, flag movement and map arrival. The original palette and base rules remain in `css/styles.css`.
+- `assets/us-wire.svg` uses simplified state boundaries projected from the [PublicaMundi U.S. states GeoJSON](https://github.com/PublicaMundi/MappingAPI/blob/master/data/geojson/us-states.json). Alaska and Hawaii are insets. The marker uses the Alton coordinates from the original site. The connecting lines illustrate national reach and do not indicate office locations.
+
+## Previous version notes
+
+The material below was copied from the December 14 backup. Older references to test suites, versions and visual review describe that earlier work. Those historical test and version directories were absent from the source backup.
+
+### Congress of Independent Unions — Website
 
 Redesigned website for the Congress of Independent Unions (CIU), Alton, Illinois.
 Est. 1958 — [ciu1958.org](https://www.ciu1958.org).

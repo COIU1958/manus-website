@@ -2,27 +2,37 @@
    World units are meters: X runs down the corridor (receding upper-right on screen),
    Y is up, Z runs across the yard (increasing toward screen-left).
 
-   Rendering model — hidden-line wireframe:
-   every solid is described as a set of axis-aligned boxes plus free line work. Each
-   frame a box works out which of its faces the camera can see, fills those faces with a
-   dark panel (containers remain fully opaque), strokes the
-   visible edges and the surface detail that belongs to them, and ghosts the hidden edges
-   at low alpha except on containers, which hide rear linework. Objects are painter-sorted back to front, sit on soft contact shadows,
-   and share the yard's night lighting (lamp pools, cones, headlight beams, wet-ground
-   reflections). */
+   Rendering model — hidden-line wireframe. Buildings, containers and the crane
+   use boxes with face-bound detail. Every vehicle — trucks, the terminal
+   tractor, pickups, the forklift, locomotives and container flatcars — is built from
+   profiled body sections with opaque panels, glazing and trim over paired wheel
+   banks, drawn far to near along its length, with side tags for sills and
+   sideframes that must change order with the viewing side. All of it sits on
+   soft contact shadows and shares the yard's night lighting (lamp pools, cones,
+   headlight beams, wet-ground reflections). */
 (function () {
+'use strict';
+
+/* Performance: the yard draws some 80,000 canvas calls a frame. Everything that draws
+   lives in yardScene(), which touches no DOM, so the page hands the canvas to a
+   worker (OffscreenCanvas) and the yard renders on its own thread: the cursor, the
+   scroll effects and the rest of the page never wait on it. Where a browser can't
+   do that, or with ?debug (window.TUNE needs the page), it runs on the page as
+   before. The page side (scroll position, pointer, sizes) is at the end of the file. */
+function yardScene(host) {
 'use strict';
 
 /* ---------------------------------------------------------------- setup */
 
-const canvas = document.getElementById('scene');
-if (!canvas) return;
+const canvas = host.canvas;
 const ctx = canvas.getContext('2d');
-if (!ctx) return;
-const hero = canvas.parentElement;
-const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-let REDUCED = motionQuery.matches;
-const DEBUG = /[?&]debug/.test(location.search);
+if (!ctx) return null;
+const economical = host.economical;
+const view = { target: 0, u: 0, compact: false };
+const unit = x => Math.max(0, Math.min(1, x));
+const ease = q => q*q*(3-2*q);
+let REDUCED = host.reduced;
+const DEBUG = host.debug;
 
 let W = 0, H = 0, DPR = 1, halfW = 0, halfH = 0, focal = 1;
 
@@ -49,6 +59,27 @@ const par = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0 }; // pointer parallax
 
 let vCY = 1, vSY = 0, vCP = 1, vSP = 0; // view rotation scalars, updated per frame
 let viewYawOff = 0;                        // portrait: swing left so the crane stays in frame
+
+// Keep the real camera on the track axis. The vehicles and sky share this projection.
+// The page reads the scroll position and passes it in as q (0 at the top of the approach).
+
+function dolly(t) {
+  if (DEBUG) return;
+  const intro = REDUCED ? 0 : .13 * ease(unit((t - .7) / 4));
+  const u = REDUCED ? 0 : intro + (1 - intro) * ease(view.u);
+  const travel = 1.31 * u - .31 * u * u;
+  CAM.x = -43 + 38 * travel;
+  CAM.y = 30 - 22 * travel;
+  CAM.z = -46 + 27 * travel;
+  CAM.yaw = (64 + u) * Math.PI / 180;
+  CAM.pitch = (13.8 - 5.1 * u - 7.7 * u * u) * Math.PI / 180;
+  CAM.fov = (46 - 3 * travel) * Math.PI / 180;
+  const shift = ease(unit((u - .12) / .85));
+  halfH = H * (view.compact ? .71 - .13 * shift : .55);
+  viewYawOff = view.compact ? -.235 - .015 * u : -.10 * shift;
+  const extra = view.compact ? 8 + 11 * u : 0;
+  focal = H * .5 / Math.tan((CAM.fov + extra * Math.PI / 180) / 2);
+}
 
 function computeView(t) {
   const drift = REDUCED ? 0 : Math.sin(t * 0.05) * 0.0022;
@@ -221,17 +252,6 @@ function circleZ(a, cx, cy, cz, r, n) {
   }
 }
 
-/* arc in the X-Y plane (wheel fenders) */
-function arcZ(a, cx, cy, cz, r, n, a0, a1) {
-  let px = cx + r * Math.cos(a0), py = cy + r * Math.sin(a0);
-  for (let i = 1; i <= n; i++) {
-    const t = a0 + (a1 - a0) * i / n;
-    const x = cx + r * Math.cos(t), y = cy + r * Math.sin(t);
-    seg(a, px, py, cz, x, y, cz);
-    px = x; py = y;
-  }
-}
-
 /* horizontal circle in the X-Z plane (roof fans, tanks) */
 function circleY(a, cx, cy, cz, r, n) {
   n = n || 10;
@@ -241,33 +261,6 @@ function circleY(a, cx, cy, cz, r, n) {
     const x = cx + r * Math.cos(t), z = cz + r * Math.sin(t);
     seg(a, px, cy, pz, x, cy, z);
     px = x; pz = z;
-  }
-}
-
-/* circle in the Z-Y plane (brake wheels on car ends) */
-function circleX(a, cx, cy, cz, r, n) {
-  n = n || 8;
-  let pz = cz + r, py = cy;
-  for (let i = 1; i <= n; i++) {
-    const t = i / n * Math.PI * 2;
-    const z = cz + r * Math.cos(t), y = cy + r * Math.sin(t);
-    seg(a, cx, py, pz, cx, y, z);
-    pz = z; py = y;
-  }
-}
-
-/* wheel with rim + hub, plus an inboard rim and tread ties so the tire reads
-   as a cylinder (spokes are emitted dynamically); wf = width as a fraction of
-   the radius — default suits rubber tires, rail wheels pass a slimmer value */
-function wheelPro(det, x, y, z, r, wf) {
-  circleZ(det, x, y, z, r, 10);
-  circleZ(det, x, y, z, r * 0.42, 7);
-  const zi = z - Math.sign(z || 1) * r * (wf || 0.5);
-  circleZ(det, x, y, zi, r, 8);
-  for (let i = 0; i < 4; i++) {
-    const t = i / 4 * Math.PI * 2 + 0.55;
-    const wx = x + r * Math.cos(t), wy = y + r * Math.sin(t);
-    seg(det, wx, wy, z, wx, wy, zi);
   }
 }
 
@@ -331,8 +324,23 @@ Obj.prototype.done = function () {
   for (const b of this.boxes) { grow(b.x0, b.y0, b.z0); grow(b.x1, b.y1, b.z1); }
   for (const k in this.lines) { const a = this.lines[k]; for (let i = 0; i < a.length; i += 3) grow(a[i], a[i + 1], a[i + 2]); }
   for (const f of this.faced) { const a = f.arr; for (let i = 0; i < a.length; i += 3) grow(a[i], a[i + 1], a[i + 2]); }
+  if (this.upperBase) for (const cmd of this.upperBase) for (const point of cmd.points) grow(...point);
+  if (this.road) for (const section of [...this.road, ...(this.upper || [])]) {
+    for (const cmd of [...section.back, ...section.frame, ...section.body]) {
+      for (const point of cmd.points) grow(...point);
+    }
+    if (section.solid) for (const b of section.solid.boxes) { grow(b.x0, b.y0, b.z0); grow(b.x1, b.y1, b.z1); }
+  }
+  if (this.wheels) for (const w of this.wheels) {
+    grow(w.x-w.r,w.y-w.r,w.z);
+    grow(w.x+w.r,w.y+w.r,w.z);
+  }
   this.radius = Math.sqrt(r2) + 0.5;
   this.bounds = Number.isFinite(min[0]) ? { min, max } : null;
+  if (this.road) for (const section of [...this.road, ...(this.upper || [])]) {
+    for (const key of ['back', 'frame', 'body']) section[key] = mergeWires(section[key]);
+  }
+  if (this.upperBase) this.upperBase = mergeWires(this.upperBase);
   const set = new Set();
   for (const b of this.boxes) set.add(b.style);
   for (const f of this.faced) set.add(f.style);
@@ -495,26 +503,148 @@ function visibleLineIntervals(a, b, shadows) {
   }
   return visible;
 }
-const spokeScratch = [];
-function emitSpokes(wheels, roll, radius) {
-  spokeScratch.length = 0;
-  for (const w of wheels) {
-    if (_cl[2] * w.z < 0) continue;
-    // The actor stores travel / reference radius. Forward +X rolls clockwise.
-    const a = (-roll * radius / w.r) % (Math.PI * 2);
-    const c = Math.cos(a) * w.r * 0.82, s = Math.sin(a) * w.r * 0.82;
-    seg(spokeScratch, w.x + c, w.y + s, w.z, w.x - c, w.y - s, w.z);
-    seg(spokeScratch, w.x - s, w.y + c, w.z, w.x + s, w.y - c, w.z);
+/* A tire has two end faces and a tread. Paint the far bank before the frame
+   and the near bank after it, so a view under the chassis sees both tracks.
+   z is the outer sidewall. A dual axle has two separate casings per side. */
+const tireRings = [8, 12, 20, 36].map(n => Array.from({ length: n }, (_, i) => {
+  const a = i * 2 * Math.PI / n;
+  return [Math.cos(a), Math.sin(a)];
+}));
+const tirePath = [new Float32Array(72), new Float32Array(72)];
+
+function drawWheelBank(o, near, roll, light) {
+  const side = (_cl[2] < 0 ? -1 : 1) * (near ? 1 : -1);
+  const wheels = o.wheels;
+  const forward = _cl[0] >= (o.x || 0);
+  for (let k = 0; k < wheels.length; k++) {
+    // Axles are stored rear to front. Reverse the draw order from behind.
+    let index = forward ? k : wheels.length - 1 - k;
+    // Each dual pair is stored inner, outer. Its nearer casing is drawn last.
+    if (wheels[index].dual && near !== forward) index ^= 1;
+    const w = wheels[index];
+    if (Math.sign(w.z) !== side) continue;
+    const width = w.width || w.r * (o.rail ? 0.24 : 0.55);
+    const inner = w.z - side * width;
+    const outside = (_cl[2] - w.z) * side > 0;
+    const z = outside ? w.z : inner, back = outside ? inner : w.z;
+    l2w(w.x, w.y, z, _w);
+    const center = projPoint(_w[0], _w[1], _w[2]);
+    if (!center) continue;
+    const size = focal * w.r / center[2];
+    if (center[0] < -3 * size || center[0] > W + 3 * size ||
+        center[1] < -3 * size || center[1] > H + 3 * size) continue;
+    const ring = tireRings[size < 3 ? 0 : size < 8 ? 1 : size < 20 ? 2 : 3];
+    const n = ring.length;
+    const brightness = light * (outside ? 1 : 0.64);
+    // Both ends share a projected axis, even when viewed directly head-on.
+    let clipped = false;
+    for (let j = 0; j < 2; j++) {
+      const pts = tirePath[j];
+      for (let i = 0; i < n; i++) {
+        l2w(w.x + ring[i][0] * w.r, w.y + ring[i][1] * w.r, j ? back : z, _w);
+        toCam(_w[0], _w[1], _w[2], _a);
+        if (_a[2] < NEAR) { clipped = true; break; }
+        pts[2*i] = halfW + _a[0] * focal / _a[2];
+        pts[2*i+1] = halfH - _a[1] * focal / _a[2];
+      }
+    }
+    if (clipped) continue;
+    // Join the two arcs at their tangents. No hidden loops through the rubber.
+    const angle = Math.atan2(_cl[1] - w.y, _cl[0] - w.x);
+    const first = Math.round(n * (angle / (2 * Math.PI) + 0.75));
+    const p = tirePath[0], q = tirePath[1];
+    ctx.beginPath();
+    for (let i = 0; i <= n; i++) {
+      const j = 2 * ((first + i) % n);
+      if (i <= n/2) ctx.lineTo(q[j], q[j+1]);
+      if (i >= n/2) ctx.lineTo(p[j], p[j+1]);
+    }
+    const start = 2 * (first % n);
+    ctx.lineTo(p[start], p[start+1]);
+    ctx.closePath();
+    ctx.fillStyle = o.rail ? '#243246' : '#152136';
+    ctx.globalAlpha = 1;
+    ctx.fill();
+    strokeStyled('wheel', brightness, 0.93, 0);
+    const rotation = -(roll || 0) * (o.wheelRadius || 0.55) / w.r;
+    if (size > 9 && !o.rail) {
+      ctx.beginPath();
+      const offset = (rotation * n / (Math.PI * 2) % 1 + 1) % 1;
+      for (let i = 0; i < n/2; i++) {
+        const j = 2 * ((first + i) % n), next = (j + 2) % (2*n);
+        ctx.moveTo(p[j] + (p[next]-p[j])*offset, p[j+1] + (p[next+1]-p[j+1])*offset);
+        ctx.lineTo(q[j] + (q[next]-q[j])*offset, q[j+1] + (q[next+1]-q[j+1])*offset);
+      }
+      strokeStyled('vehDim', brightness, 0.58, 0);
+      if (size > 15) {
+        ctx.beginPath();
+        for (const u of [0.26, 0.74]) {
+          for (let i = 0; i<=n/2; i++) {
+            const j = 2 * ((first+i) % n);
+            const x = p[j] + (q[j]-p[j])*u, y = p[j+1] + (q[j+1]-p[j+1])*u;
+            if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+          }
+        }
+        strokeStyled('vehDim', brightness, 0.7, 0);
+      }
+    }
+    if ((_cl[2] - z) * (z - back) <= 0) continue;
+    // Inset rings retain the perspective of the sidewall at grazing angles.
+    const disc = (r, fill, alpha) => {
+      ctx.beginPath();
+      for (let i = 0; i < 2*n; i += 2) {
+        ctx.lineTo(center[0] + (p[i]-center[0])*r, center[1] + (p[i+1]-center[1])*r);
+      }
+      ctx.closePath();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = fill;
+      ctx.fill();
+      strokeStyled('wheel', brightness, alpha, 0);
+    };
+    disc(1, '#080e19', 0.72);
+    if (size < 2 || Math.abs(_cl[2] - z) < w.r * 0.25) continue;
+    if (size > 17 && !o.rail) disc(0.84, '#0c1321', 0.38);
+    if (o.rail && size < 6) continue;
+    disc(o.rail ? 0.84 : 0.57, outside ? '#33445e' : '#192336', 1);
+    if (size < 5) continue;
+    if (size > 12) disc(o.rail ? 0.69 : 0.46, '#18263c', 0.85);
+    disc(0.22, '#394962', 0.92);
+    if (size > 18) disc(0.125, '#19283d', 0.87);
+    if (!outside) continue;
+    if (o.rail) {
+      // A witness mark on the steel wheel makes rotation legible at yard scale.
+      const dx = Math.cos(rotation) * w.r, dy = Math.sin(rotation) * w.r;
+      ctx.beginPath();
+      pathSegLRaw(w.x + dx*0.32, w.y + dy*0.32, z, w.x + dx*0.78, w.y + dy*0.78, z);
+      strokeStyled('wheel', brightness, 0.9, 0);
+      continue;
+    }
+    if (size < 8) continue;
+    ctx.beginPath();
+    const count = w.r > 0.48 ? 10 : 6;
+    for (let i = 0; i < count; i++) {
+      const a = rotation + 2 * Math.PI * i / count;
+      const dx = Math.cos(a) * w.r, dy = Math.sin(a) * w.r;
+      pathSegLRaw(w.x + dx*0.30, w.y + dy*0.30, z, w.x + dx*0.43, w.y + dy*0.43, z);
+    }
+    strokeStyled('wheel', brightness, 0.9, 0);
   }
-  return spokeScratch;
 }
 
 /* draw one Obj at a pose: fills, ghosted hidden edges, free lines, then visible edges
    and the face-bound details that are actually facing the camera */
-function drawObj(o, px, py, pz, yaw, roll, wheelRoll, fogMul, redT) {
+function drawObj(o, px, py, pz, yaw, roll, wheelRoll, fogMul, redT, aux) {
   lineShadows = [];
   setTf(px, py, pz, yaw, roll);
   camLocal(_cl);
+  if (o.road) { drawRoadModel(o, wheelRoll, fogMul, redT, aux); return; }
+  drawBoxes(o, wheelRoll, fogMul, redT);
+}
+/* Box solids in the current object frame. Road models call this for a load
+   (a container on a railcar) so it is painted between the far and near sills. */
+function drawBoxes(o, wheelRoll, fogMul, redT) {
+  lineShadows = [];
+  if (o.wheels) drawWheelBank(o, false, wheelRoll, fogMul);
   const boxes = o.boxes, nb = boxes.length;
   for (let i = 0; i < nb; i++) {
     const b = boxes[i];
@@ -558,22 +688,7 @@ function drawObj(o, px, py, pz, yaw, roll, wheelRoll, fogMul, redT) {
     }
   }
   /* 3. free line work */
-  if (o.wheels) {
-    // Opaque near-side tires anchor the vehicle and mask lines behind the hubs.
-    ctx.globalAlpha = fogMul;
-    ctx.fillStyle = '#080e19';
-    for (const w of o.wheels) {
-      if (_cl[2] * w.z < 0) continue;
-      ctx.beginPath();
-      for (let i = 0; i <= 16; i++) {
-        const a = i * Math.PI / 8;
-        l2w(w.x + Math.cos(a) * w.r, w.y + Math.sin(a) * w.r, w.z, _w);
-        const p = projPoint(_w[0], _w[1], _w[2]);
-        if (p) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }
-      }
-      ctx.closePath(); ctx.fill();
-    }
-  }
+  if (o.wheels) drawWheelBank(o, true, wheelRoll, fogMul);
   // Fill containers after tires so tire tops behind the load cannot show through.
   // Foreground linework is then clipped and redrawn over the solid panels.
   for (let i = 0; i < nb; i++) {
@@ -584,18 +699,8 @@ function drawObj(o, px, py, pz, yaw, roll, wheelRoll, fogMul, redT) {
   lineShadows = containerShadows(boxes, _cl);
   for (const s of lineStyles) {
     ctx.beginPath();
-    if (s === 'wheel' && o.wheels) {
-      const a = o.lines[s];
-      for (let i = 0; i < a.length; i += 6) {
-        if ((a[i + 2] + a[i + 5]) * _cl[2] >= 0) pathSegL(a[i], a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5]);
-      }
-    } else pathArrL(o.lines[s]);
+    pathArrL(o.lines[s]);
     strokeStyled(s, fogMul, 1, o.containerTintOnly ? 0 : redT);
-  }
-  if (o.wheels && wheelRoll !== null && wheelRoll !== undefined) {
-    ctx.beginPath();
-    pathArrL(emitSpokes(o.wheels, wheelRoll, o.wheelRadius || 0.55));
-    strokeStyled('wheel', fogMul, 1, 0);
   }
   /* 4. visible edges + face-bound detail */
   for (const s of styles) {
@@ -1036,25 +1141,8 @@ function buildWorld() {
   pole(150, -20, 12, 2);
   pole(250, 8, 13, 3);
 
-  /* --- parked trailers nosed up to the warehouse docks --- */
-  for (const pz of [23, 41]) {
-    const o = new Obj(120, 2.5, pz + 1.3);
-    const b = o.box(113, 1.35, pz, 127.6, 4.2, pz + 2.6, 'struct');
-    const near = o.F(b, '-z', 'dim'), far = o.F(b, '+z', 'dim');
-    for (let x = 114.2, e = 126.6; x < e; x += 1.55) {
-      seg(near, x, 1.35, pz, x, 4.2, pz);
-      seg(far, x, 1.35, pz + 2.6, x, 4.2, pz + 2.6);
-    }
-    const d = o.L('dim');
-    seg(d, 115.5, 0, pz + 0.5, 115.5, 1.35, pz + 0.5);
-    seg(d, 115.5, 0, pz + 2.1, 115.5, 1.35, pz + 2.1);
-    for (const wx of [124.6, 125.9]) {
-      wheelPro(o.L('wheel'), wx, 0.5, pz, 0.5);
-      wheelPro(o.L('wheel'), wx, 0.5, pz + 2.6, 0.5);
-    }
-    o.shadow(113, pz, 127.6, pz + 2.6);
-    addStatic(o);
-  }
+  /* Docked dry vans have their rear doors against the warehouse. */
+  for (const z of [24.3,42.3]) addStatic(TPL.parkedTrailer,120.3,0,z,Math.PI);
 
   /* --- maintenance building filling the left mid-ground --- */
   {
@@ -1085,7 +1173,12 @@ function buildWorld() {
   }
 
   /* --- parked pickups: crew lot by the maintenance building, a supervisor's truck by the gate --- */
-  for (const px of [29.5, 33.4, 37.3]) addStatic(TPL.pickup, px, 0, 55.4, -Math.PI / 2);
+  const bays = [];
+  for (const x of [25.3, 29.6, 33.9, 38.2]) seg(bays, x, 0.02, 51.9, x, 0.02, 58.55);
+  addGround('dim', bays, 33.3, 0, 55.3);
+  addStatic(TPL.pickup, 27.45, 0, 55.23, Math.PI/2-0.05);
+  addStatic(TPL.servicePickup, 31.75, 0, 55.58, -Math.PI/2);
+  addStatic(TPL.pickup, 36.05, 0, 55.14, Math.PI/2+0.09);
   addStatic(TPL.pickup, 139, 0, -29.6, 0);
 
   /* --- gantry cranes: the working one, and a second far down the corridor --- */
@@ -1217,13 +1310,13 @@ function buildCrane(CX, parked, dim) {
     for (const fz of [CRANE.z0 + 3, CRANE.z1 - 3]) {
       o.box(CX - 0.35, CRANE.girderY - 0.5, fz - 0.3, CX + 0.35, CRANE.girderY, fz + 0.3, 'redDim', 'std');
       for (const fx of [CX - 1.5, CX + 1.5]) {
-        glowsStatic.push({ x: fx, y: CRANE.girderY - 0.6, z: fz, r: 0.46, kind: 'white', i: 0.9 * dim, phase: fz + fx, streak: !parked });
+        glowsStatic.push({ x: fx, y: CRANE.girderY - 0.6, z: fz, r: 0.46, kind: 'white', i: 0.9 * dim, phase: fz + fx, streak: !parked, flood: true });
       }
       const fi = fog(dist(CX, 0, fz)) * dim;
-      lightPools.push({ x: CX, y: CRANE.girderY - 0.6, z: fz, r: 8.5, i: fi, gain: parked ? 1 : 1.9, spill: parked ? 0 : 1.7, spillY: 2.2 });
-      lightCones.push({ x: CX, y: CRANE.girderY - 0.6, z: fz, r: 7.5, i: fi * (parked ? 0.6 : 2.1) });
+      lightPools.push({ x: CX, y: CRANE.girderY - 0.6, z: fz, r: 8.5, i: fi, gain: parked ? 1 : 1.9, spill: parked ? 0 : 1.7, spillY: 2.2, flood: true });
+      lightCones.push({ x: CX, y: CRANE.girderY - 0.6, z: fz, r: 7.5, i: fi * (parked ? 0.6 : 2.1), flood: true });
     }
-    lightPools.push({ x: CX, y: CRANE.girderY - 0.6, z: 8, r: 11, i: fog(dist(CX, 0, 8)) * 0.45 * dim });
+    lightPools.push({ x: CX, y: CRANE.girderY - 0.6, z: 8, r: 11, i: fog(dist(CX, 0, 8)) * 0.45 * dim, flood: true });
 
     /* machinery house toward the +Z end (screen-left): door, vents, railing */
     const hb = o.box(CX - 2.3, 17.2, 13.6, CX + 2.3, 19.35, 17.1, 'red', 'red');
@@ -1469,7 +1562,7 @@ function moonPhaseAt(date) {
   const p = ((date.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000 / SYNODIC_DAYS) % 1;
   return p < 0 ? p + 1 : p;
 }
-const moonQ = /[?&]moon=([\d.]+)/.exec(location.search);
+const moonQ = /[?&]moon=([\d.]+)/.exec(host.search);
 let moonPhase = moonQ ? ((parseFloat(moonQ[1]) % 1) + 1) % 1 : moonPhaseAt(new Date());
 
 /* path of the sunlit part of the disc: the lit limb plus the terminator half-ellipse.
@@ -1551,399 +1644,1347 @@ function drawSky(t) {
 
 /* ---------------------------------------------------------------- vehicle templates (local coords, facing +X) */
 
+/* Road models are assembled once in metres. Each section runs from rear
+   to front, with a frame between the wheel banks and bodywork over both.
+   Draw from both ends toward the camera to handle broadside views too. */
+// Numeric materials use the yard's opaque steel palette at a given shade.
+// Lights and glass have their own colours.
+const STEEL = 0.7, SHADE = 0.38, TOP = 1, GLASS = '#0a172b';
+const REAR = [-1, 0, 0], FRONT = [1, 0, 0], UP = [0, 1, 0];
+const SIDES = [-1, 1];
+function roadModel(x, y) {
+  const o = new Obj(x, y, 0);
+  o.road = [];
+  o.wheels = [];
+  return o;
+}
+function roadSection(o, x) {
+  const section = { x, wheels: [], back: [], frame: [], body: [], solid: null };
+  o.road.push(section);
+  return section;
+}
+function axle(o, section, x, radius, track, dual = false) {
+  const width = dual ? 0.265 : radius * 0.62;
+  for (const side of SIDES) {
+    for (let i = dual ? 1 : 0; i >= 0; i--) {
+      const wheel = { x, y: radius, z: side * (track - i*(width + 0.045)), r: radius, width, dual };
+      o.wheels.push(wheel);
+      section.wheels.push(wheel);
+    }
+  }
+  block(section.frame, x-0.09, radius-0.09, -track+width, x+0.09, radius+0.09, track-width, SHADE, 0.42, 7);
+}
+
+// Surface normals also keep trim and glazing on the visible face only.
+// minScale is in CSS pixels per metre, so fine detailing fades with distance.
+function panel(part, points, fill, alpha, normal, minScale = 0, stroke = STYLES.veh.css) {
+  const facing = normal && normal.reduce((v, n, i) => v + n * points[0][i], 0);
+  part.push({ points, fill, alpha, normal, facing, minScale, stroke });
+}
+function wire(part, points, normal, alpha = 0.42, minScale = 10, stroke) {
+  panel(part, points, null, alpha, normal, minScale, stroke);
+}
+function flank(part, z, outline, fill, alpha = 0.57, minScale = 0) {
+  panel(part, outline.map(([x, y]) => [x, y, z]), fill, alpha, [0, 0, Math.sign(z)], minScale);
+}
+function endPanel(part, face, x, y0, y1, z0, z1, fill, alpha = 0.6, minScale = 0) {
+  panel(part, [[x, y0, z0], [x, y1, z0], [x, y1, z1], [x, y0, z1]], fill, alpha, face, minScale);
+}
+function block(part, x0, y0, z0, x1, y1, z1, fill = STEEL, alpha = 0.52, minScale = 0) {
+  const outline = [[x0, y0], [x0, y1], [x1, y1], [x1, y0]];
+  for (const z of [z0, z1]) {
+    panel(part, outline.map(([x, y]) => [x, y, z]), fill, alpha, [0, 0, z===z0 ? -1 : 1], minScale);
+  }
+  endPanel(part, REAR, x0, y0, y1, z0, z1, fill, alpha, minScale);
+  endPanel(part, FRONT, x1, y0, y1, z0, z1, fill, alpha, minScale);
+  panel(part, [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], TOP, alpha, UP, minScale);
+}
+
+// Clockwise side profile. The optional third coordinate changes the half-width
+// along a hood, windshield or roof. Wheel cutouts remain open through the body.
+function coachwork(part, profile, half, fill = STEEL) {
+  const rings = SIDES.map(s => profile.map(([x, y, z = half]) => [x, y, s*z]));
+  for (let i = 0; i < profile.length; i++) {
+    const j = (i+1) % profile.length;
+    const dx = profile[j][0]-profile[i][0], dy = profile[j][1]-profile[i][1];
+    if (dx < 0) continue; // underside of the arch stays in shadow
+    panel(part, [rings[0][i], rings[0][j], rings[1][j], rings[1][i]],
+      dx > Math.abs(dy) ? TOP : fill, 0.51, [-dy, dx, 0]);
+  }
+  for (let i = 0; i < 2; i++) panel(part, rings[i], fill, 0.78, [0, 0, SIDES[i]]);
+}
+function arch(x, r, clearance) {
+  const points = [];
+  for (let i = 0; i <= 10; i++) {
+    const a = Math.PI * i / 10;
+    points.push([x + (r+clearance)*Math.cos(a), r + (r+clearance)*Math.sin(a)]);
+  }
+  return points;
+}
+
+/* Prisms for rail equipment and machinery. The winding of each profile is read
+   from its signed area, so concave outlines (a flatcar's fish-belly sill, a
+   sideframe) still get outward strip normals. Faces turned down are omitted:
+   the camera never sees an underside. `tag` applies a side tag to every panel. */
+function tagFrom(part, start, side) {
+  if (side) for (let i = start; i < part.length; i++) part[i].side = side;
+}
+function prismZ(part, profile, z0, z1, fill = STEEL, alpha = 0.6, minScale = 0, side = 0, capAlpha) {
+  const start = part.length;
+  let area = 0;
+  for (let i = 0; i < profile.length; i++) {
+    const [x0, y0] = profile[i], [x1, y1] = profile[(i+1) % profile.length];
+    area += x0*y1 - x1*y0;
+  }
+  const ccw = area > 0;
+  for (let i = 0; i < profile.length; i++) {
+    const [x0, y0] = profile[i], [x1, y1] = profile[(i+1) % profile.length];
+    const dx = x1-x0, dy = y1-y0, len = Math.hypot(dx, dy);
+    if (len < 1e-6) continue;
+    const nx = (ccw ? dy : -dy)/len, ny = (ccw ? -dx : dx)/len;
+    if (ny < -0.6) continue;
+    panel(part, [[x0, y0, z0], [x1, y1, z0], [x1, y1, z1], [x0, y0, z1]],
+      ny > 0.6 && fill !== GLASS && typeof fill === 'number' ? Math.min(1, fill*1.3) : fill, alpha*0.85, [nx, ny, 0], minScale);
+  }
+  panel(part, profile.map(([x, y]) => [x, y, z0]), fill, capAlpha || alpha, [0, 0, -1], minScale);
+  panel(part, profile.map(([x, y]) => [x, y, z1]), fill, capAlpha || alpha, [0, 0, 1], minScale);
+  tagFrom(part, start, side);
+}
+/* Profile in the cross-section plane as [z, y]; extruded from x0 to x1. */
+function prismX(part, profile, x0, x1, fill = STEEL, alpha = 0.6, minScale = 0, side = 0, ends = 3) {
+  const start = part.length;
+  let area = 0;
+  for (let i = 0; i < profile.length; i++) {
+    const [z0, y0] = profile[i], [z1, y1] = profile[(i+1) % profile.length];
+    area += z0*y1 - z1*y0;
+  }
+  const ccw = area > 0;
+  for (let i = 0; i < profile.length; i++) {
+    const [z0, y0] = profile[i], [z1, y1] = profile[(i+1) % profile.length];
+    const dz = z1-z0, dy = y1-y0, len = Math.hypot(dz, dy);
+    if (len < 1e-6) continue;
+    const nz = (ccw ? dy : -dy)/len, ny = (ccw ? -dz : dz)/len;
+    if (ny < -0.6) continue;
+    panel(part, [[x0, y0, z0], [x1, y0, z0], [x1, y1, z1], [x0, y1, z1]],
+      ny > 0.6 && typeof fill === 'number' ? Math.min(1, fill*1.3) : fill, alpha*0.85, [0, ny, nz], minScale);
+  }
+  if (ends & 1) panel(part, profile.map(([z, y]) => [x0, y, z]), fill, alpha, REAR, minScale);
+  if (ends & 2) panel(part, profile.map(([z, y]) => [x1, y, z]), fill, alpha, FRONT, minScale);
+  tagFrom(part, start, side);
+}
+const ring = (n, r, cy, cz, a0 = 0) => Array.from({ length: n }, (_, i) => {
+  const a = a0 + i * 2 * Math.PI / n;
+  return [cz + Math.cos(a) * r, cy + Math.sin(a) * r];
+});
+function cylX(part, x0, x1, y, z, r, n = 12, fill = STEEL, alpha = 0.5, minScale = 0, side = 0, ends = 3) {
+  prismX(part, ring(n, r, y, z, Math.PI / n), x0, x1, fill, alpha, minScale, side, ends);
+}
+/* Vertical cylinder: a ring of strips and a lid. */
+function cylY(part, x, z, y0, y1, r, n = 10, fill = STEEL, alpha = 0.55, minScale = 0, lid = true) {
+  for (let i = 0; i < n; i++) {
+    const a0 = i * 2 * Math.PI / n, a1 = (i + 1) * 2 * Math.PI / n, am = (a0 + a1) / 2;
+    const p = a => [x + Math.cos(a) * r, z + Math.sin(a) * r];
+    const [ax, az] = p(a0), [bx, bz] = p(a1);
+    panel(part, [[ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az]], fill, alpha, [Math.cos(am), 0, Math.sin(am)], minScale);
+  }
+  if (lid) panel(part, Array.from({ length: n }, (_, i) => {
+    const a = i * 2 * Math.PI / n;
+    return [x + Math.cos(a) * r, y1, z + Math.sin(a) * r];
+  }), typeof fill === 'number' ? Math.min(1, fill * 1.3) : fill, alpha, UP, minScale);
+}
+/* A handrail run: posts down to `base` and a top rail, unculled thin wire. */
+function handrail(part, pts, base, alpha = 0.6, minScale = 7, posts = true, stroke) {
+  wire(part, pts, null, alpha, minScale, stroke);
+  if (posts) for (const p of pts) wire(part, [p, [p[0], base, p[2]]], null, alpha * 0.85, minScale, stroke);
+}
+/* Steel railway wheelsets drawn by the wheel banks. Tread centre near the rail
+   head (gauge 1.435 m), outer face at z, flange inside. */
+function railAxle(section, x, r) {
+  for (const s of SIDES) section.wheels.push({ x, y: r, z: s * 0.835, r, width: 0.15 });
+  section.rail = true;
+  section.wheelRadius = r;
+}
+
+/* Runs of line work on one face (hatching, seams, louvres) become one stroke. */
+function mergeWires(part) {
+  const out = [];
+  for (const cmd of part) {
+    const prev = out[out.length - 1];
+    if (!cmd.fill && prev && prev.polys && prev.alpha === cmd.alpha && prev.minScale === cmd.minScale &&
+        prev.stroke === cmd.stroke && prev.side === cmd.side && !prev.mirror && !cmd.mirror &&
+        (prev.normal ? cmd.normal && prev.normal.every((v, i) => v === cmd.normal[i]) && Math.abs(prev.facing - cmd.facing) < 1e-6 : !cmd.normal)) {
+      prev.polys.push(cmd.points);
+      continue;
+    }
+    out.push(cmd.fill ? cmd : { ...cmd, polys: [cmd.points] });
+  }
+  return out;
+}
+const _cp = new Float64Array(3 * 64);
+function nearLine(i, j, move) {
+  // Point on segment i-j where it crosses the near plane.
+  const az = _cp[3*i+2], t = (NEAR - az) / (_cp[3*j+2] - az);
+  const x = _cp[3*i] + (_cp[3*j] - _cp[3*i]) * t, y = _cp[3*i+1] + (_cp[3*j+1] - _cp[3*i+1]) * t;
+  const sx = halfW + x * focal / NEAR, sy = halfH - y * focal / NEAR;
+  if (move) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+}
+function vertexTo(i, move) {
+  const sx = halfW + _cp[3*i] * focal / _cp[3*i+2], sy = halfH - _cp[3*i+1] * focal / _cp[3*i+2];
+  if (move) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+}
+function projectLine(pts) {
+  const np = pts.length;
+  for (let i = 0; i < np; i++) {
+    const pt = pts[i];
+    l2w(pt[0], pt[1], pt[2], _w);
+    toCam(_w[0], _w[1], _w[2], _a);
+    _cp[3*i] = _a[0]; _cp[3*i+1] = _a[1]; _cp[3*i+2] = _a[2];
+  }
+  let open = false;
+  for (let i = 0; i + 1 < np; i++) {
+    const ain = _cp[3*i+2] >= NEAR, bin = _cp[3*i+5] >= NEAR;
+    if (!ain && !bin) { open = false; continue; }
+    if (!open || !ain) { if (ain) vertexTo(i, true); else nearLine(i, i + 1, true); }
+    if (bin) { vertexTo(i + 1, false); open = true; } else { nearLine(i, i + 1, false); open = false; }
+  }
+}
+function drawPanels(part, scale, light) {
+  for (const cmd of part) {
+    if (scale < cmd.minScale || (cmd.side && _cl[2]*cmd.side < 0)) continue;
+    if (cmd.mirror && _cl[2]*cmd.mirror < -0.17*Math.abs(_cl[0]-cmd.points[0][0])) continue;
+    const n = cmd.normal;
+    if (n && _cl[0]*n[0]+_cl[1]*n[1]+_cl[2]*n[2] <= cmd.facing) continue;
+    if (cmd.polys) {
+      ctx.beginPath();
+      for (const line of cmd.polys) projectLine(line);
+      const fade = cmd.minScale ? Math.min(1, (scale/cmd.minScale-1)*3) : 1;
+      ctx.strokeStyle = cmd.stroke;
+      ctx.lineWidth = cmd.alpha > 0.6 ? 1.05 : 0.85;
+      ctx.globalAlpha = Math.min(1, light*cmd.alpha*fade);
+      ctx.stroke();
+      continue;
+    }
+    const pts = cmd.points, np = pts.length;
+    let behind = 0;
+    for (let i = 0; i < np; i++) {
+      const pt = pts[i];
+      l2w(pt[0], pt[1], pt[2], _w);
+      toCam(_w[0], _w[1], _w[2], _a);
+      _cp[3*i] = _a[0]; _cp[3*i+1] = _a[1]; _cp[3*i+2] = _a[2];
+      if (_a[2] < NEAR) behind++;
+    }
+    if (behind === np) continue;
+    ctx.beginPath();
+    if (!behind) {
+      for (let i = 0; i < np; i++) vertexTo(i, !i);
+    } else if (cmd.fill) {
+      // A long sill passing beside the camera keeps its visible part.
+      let first = true;
+      for (let i = 0; i < np; i++) {
+        const j = (i + 1) % np, ain = _cp[3*i+2] >= NEAR, bin = _cp[3*j+2] >= NEAR;
+        if (ain) { vertexTo(i, first); first = false; }
+        if (ain !== bin) { nearLine(i, j, first); first = false; }
+      }
+    } else {
+      for (let i = 0; i + 1 < np; i++) {
+        const ain = _cp[3*i+2] >= NEAR, bin = _cp[3*i+5] >= NEAR;
+        if (!ain && !bin) continue;
+        if (ain) vertexTo(i, true); else nearLine(i, i + 1, true);
+        if (bin) vertexTo(i + 1, false); else nearLine(i, i + 1, false);
+      }
+    }
+    const fade = cmd.minScale ? Math.min(1, (scale/cmd.minScale-1)*3) : 1;
+    if (cmd.fill) {
+      ctx.closePath();
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = typeof cmd.fill === 'number' ? fillCss('std', cmd.fill, light, true) : cmd.fill;
+      ctx.fill();
+    }
+    ctx.strokeStyle = cmd.stroke;
+    ctx.lineWidth = cmd.alpha > 0.6 ? 1.05 : 0.85;
+    ctx.globalAlpha = Math.min(1, light*cmd.alpha*fade);
+    ctx.stroke();
+  }
+}
+function sideBlock(part, side, ...args) {
+  const start = part.length;
+  block(part, ...args);
+  for (let i = start; i < part.length; i++) part[i].side = side;
+}
+// Per section, far to near: outboard parts behind the far wheels, far wheels,
+// frame, near wheels, an optional box-built load, then bodywork. Side tags on
+// panels move a sill or sideframe between the first and last passes.
+function drawRoadModel(o, roll, light, redT, aux) {
+  drawSections(o.road, roll, light, redT, aux);
+  // Locomotives: the running gear is painted first, then the deck and the
+  // superstructure that overhangs it (the camera is always above the deck).
+  if (o.upper) {
+    if (o.upperBase.length) {
+      l2w(0, 2, 0, _w); toCam(_w[0], _w[1], _w[2], _a);
+      drawPanels(o.upperBase, focal / Math.max(NEAR, _a[2]), light);
+    }
+    drawSections(o.upper, roll, light, redT);
+  }
+}
+function drawSections(sections, roll, light, redT, aux) {
+  let lo = 0, hi = sections.length-1;
+  while (lo <= hi) {
+    const section = _cl[0]-sections[lo].x > sections[hi].x-_cl[0] ? sections[lo++] : sections[hi--];
+    // A lifting section (forklift mast, carriage) is raised in the object frame.
+    const dy = section.lift ? section.lift(aux || 0) : 0;
+    if (dy) { tpy += dy; camLocal(_cl); }
+    l2w(section.x, 1.5, 0, _w);
+    toCam(_w[0], _w[1], _w[2], _a);
+    const scale = focal / Math.max(NEAR, _a[2]);
+    if (section.back.length) drawPanels(section.back, scale, light);
+    drawWheelBank(section, false, roll, light);
+    drawPanels(section.frame, scale, light);
+    drawWheelBank(section, true, roll, light);
+    if (section.solid) drawBoxes(section.solid, roll, light, redT || 0);
+    drawPanels(section.body, scale, light);
+    if (dy) { tpy -= dy; camLocal(_cl); }
+  }
+}
+
+const TAIL = '#ff5059', MARKER = '#f4ad6e', CHROME = '#a8bee1';
+function trailerFrame(o, rear, nose, deck, parked, yard) {
+  const bumper = roadSection(o, rear).body;
+  const section = roadSection(o, (rear+nose)/2);
+  const {frame, body} = section;
+  const tandem = rear + (yard ? 1.03 : 1.55);
+  for (const x of [tandem, tandem+1.22]) axle(o, section, x, 0.5, 1.22, true);
+  block(frame, tandem-0.62, 0.68, -0.62, tandem+1.84, 1.03, 0.62, SHADE);
+  for (const s of SIDES) {
+    // Main beams, mudflaps, landing jacks and rear underride supports.
+    block(frame, rear, 0.99, 0.51*s-0.07, nose, deck, 0.51*s+0.07, SHADE, 0.5);
+    endPanel(body, REAR, tandem-0.59, 0.18, 1.02, 0.64*s, 1.22*s, SHADE, 0.36, 8);
+    if (!yard) {
+      const jack = nose-3.15, foot = parked ? 0 : 0.5;
+      block(frame, jack-0.08, foot, 0.88*s-0.08, jack+0.08, deck, 0.88*s+0.08);
+      block(frame, jack-0.18, foot, 0.88*s-0.14, jack+0.18, foot+0.08, 0.88*s+0.14, STEEL, 0.4, 9);
+      wire(frame, [[jack, foot+0.18, 0.88*s], [jack, deck, -0.15*s]], null, 0.42, 8);
+    }
+    block(bumper, rear+0.04, 0.45, s*0.87-0.06, rear+0.19, 1, s*0.87+0.06, SHADE, 0.36, 7);
+  }
+  for (let x = rear+0.25; x < nose; x += 2.1) {
+    block(frame, x, deck-0.15, -0.99, x+0.1, deck, 0.99, SHADE, 0.35, 11);
+  }
+  block(bumper, rear, 0.4, -1.18, rear+0.15, 0.54, 1.18, STEEL, 0.64);
+  block(bumper, rear, 0.88, -1.27, rear+0.32, deck, 1.27, SHADE);
+  block(body, nose-0.27, deck-0.17, -1.25, nose, deck, 1.25, STEEL);
+  for (const s of SIDES) {
+    endPanel(bumper, REAR, rear-0.01, 0.98, 1.1, s*0.77, s*1.12, TAIL, 0.25, 5);
+    wire(bumper, [[rear, 0.48, s*0.45], [rear, 0.48, s*1.14]], REAR, 0.9, 10, TAIL);
+  }
+  o.lightsR = SIDES.map(s => [rear-0.04, 1.04, s*0.95]);
+  o.shadow(rear, -1.23, nose, 1.23);
+  return section;
+}
+
+function trailer(o, chassis, parked = false) {
+  const rear = parked ? -7.3 : -9.3, nose = parked ? 7.3 : 4.4;
+  const x0 = chassis ? -8.9 : rear, x1 = chassis ? 3.3 : nose;
+  const low = chassis ? 1.3 : 1.4, high = low + (chassis ? 2.6 : 2.85);
+  const half = chassis ? 1.28 : 1.3;
+  const {body} = trailerFrame(o, rear, nose, low, parked, false);
+  block(body, x0, low, -half, x1, high, half, chassis ? SHADE : STEEL, 0.73);
+  for (const s of SIDES) {
+    const z = half*s, side = [0, 0, s];
+    const h = low+0.14;
+    // Pressed corrugations on the ocean box, panel seams on the dry van.
+    // (two passes so each set of ribs strokes as one path)
+    for (let x = x0+0.27; x < x1-0.16; x += chassis ? 0.46 : 1.19) {
+      wire(body, [[x, h, z], [x, high-0.1, z]], side, chassis ? 0.33 : 0.31, 4);
+    }
+    if (chassis) for (let x = x0+0.27; x < x1-0.16; x += 0.46) {
+      wire(body, [[x+0.16, h, z], [x+0.16, high-0.1, z]], side, 0.22, 16);
+    }
+    for (const y of [h, high-0.1]) wire(body, [[x0, y, z], [x1, y, z]], side, 0.58, 6);
+    for (const x of [x0+0.12, x1-0.12]) {
+      wire(body, [[x, low, z], [x, high, z]], side, 0.65, 8);
+      for (const y of [low+0.07, high-0.05]) wire(body, [[x-0.05, y, z], [x+0.05, y, z]], side, 1, 10, MARKER);
+    }
+    for (let x = x0+0.2; x < x1-0.5; x += 0.92) {
+      wire(body, [[x, low+0.065, z], [x+0.4, low+0.065, z]], side, 0.92, 9, TAIL);
+    }
+    // Twin swing doors, compression rods with handles, hinges and clearance lights.
+    endPanel(body, REAR, x0-0.01, low+0.09, high-0.11, s*0.03, s*1.19, SHADE, 0.53, 4);
+    if (chassis) {
+      for (const dy of [0.3, 1.02, 1.74]) {
+        endPanel(body, REAR, x0-0.02, h+dy, h+dy+0.24, s*0.15, s*1.08, GLASS, 0.38, 14);
+      }
+    }
+    for (const t of [0.24, 0.91]) {
+      const zz = t*s;
+      wire(body, [[x0-0.04, low+0.07, zz], [x0-0.04, high-0.1, zz]], REAR, 0.81, 7);
+      for (const y of [h+0.14, high-0.27]) {
+        endPanel(body, REAR, x0-0.05, y, y+0.07, zz-0.065, zz+0.065, STEEL, 0.66, 15);
+      }
+      wire(body, [[x0-0.06, h+0.68, zz], [x0-0.1, h+0.59, zz], [x0-0.1, h+0.59, zz+s*0.22]], REAR, 0.75, 12);
+    }
+    for (let y = h+0.18; y < high-0.18; y += 0.7) {
+      wire(body, [[x0-0.05, y, s*1.02], [x0-0.05, y, s*1.28]], REAR, 0.8, 10);
+    }
+    wire(body, [[x0, high-0.04, s*1.07], [x0, high-0.04, s*1.25]], REAR, 1, 4, TAIL);
+  }
+  for (let x = x0+0.62; x < x1-0.1; x += chassis ? 0.46 : 1.95) {
+    wire(body, [[x, high, -1.18], [x, high, 1.18]], UP, 0.16, 12);
+  }
+  o.lightsRM = SIDES.map(s => [x0-0.03, high-0.04, 1.19*s]);
+}
+
+function buildParkedTrailer() {
+  const o = roadModel(0, 2.2);
+  trailer(o, false, true);
+  return o.done();
+}
+
+// Raked glass with pillars, gasket, two blades and a narrow reflected edge.
+function windshield(part, x, y, topX, topY, w, topW) {
+  const normal = [topY-y, x-topX, 0];
+  const glass = (u, v) => [x+(topX-x)*v, y+(topY-y)*v, u*(w+(topW-w)*v)];
+  panel(part, [glass(-1, 0), glass(-1, 1), glass(1, 1), glass(1, 0)], GLASS, 0.79, normal);
+  wire(part, [glass(-0.96, 0.89), glass(0.96, 0.89)], normal, 0.45, 13);
+  for (const u of [-0.66, 0.28]) {
+    wire(part, [glass(u, 0.015), glass(u+0.22, 0.15), glass(u+0.55, 0.18)], normal, 0.65, 21);
+  }
+}
+
+function mirrors(part, x, y, w, size) {
+  for (const s of SIDES) {
+    const z = s*(w+0.29*size), side = [0, 0, s];
+    const start = part.length;
+    for (const face of [REAR, FRONT]) {
+      endPanel(part, face, x+0.07*face[0]*size, y-0.2*size, y+0.21*size, z-0.11*size, z+0.11*size, SHADE, 0.77, 6);
+      wire(part, [[x, y-0.18*size, w*s], [x, y-0.18*size, z]], face, 0.75, 6);
+    }
+    for (let i = start; i < part.length; i++) part[i].mirror = s;
+    wire(part, [[x-0.12*size, y-0.2*size, w*s], [x+0.06*size, y-0.15*size, z], [x, y, z]], side, 0.78, 6);
+    const a = size*0.11, b = size*0.22;
+    flank(part, z, [[x-a, y-b], [x-a, y+b], [x+0.6*a, y+b], [x+a, y+b*0.7], [x+a, y-b]], SHADE, 0.8, 6);
+    wire(part, [[x-a, y-b*0.4, z], [x+a, y-b*0.4, z]], side, 0.61, 19);
+  }
+}
+function grille(part, x, base, top, half, lampY, outer) {
+  const g = (y, z) => [x, y, z];
+  panel(part, [g(base, -half+0.12), g(base+0.1, -half), g(top-0.07, -half), g(top, -half+0.07),
+    g(top, half-0.07), g(top-0.07, half), g(base+0.1, half), g(base, half-0.12)], GLASS, 0.9, FRONT);
+  for (let y = base+0.13; y < top-0.05; y += 0.12) {
+    wire(part, [g(y, -half+0.045), g(y, half-0.045)], FRONT, 0.54, 13);
+  }
+  wire(part, [g(base, 0), g(top, 0)], FRONT, 0.77, 16);
+  for (let z = -half+0.14; z < half-0.05; z += 0.14) {
+    wire(part, [g(base+0.07, z), g(top-0.06, z)], FRONT, 0.26, 26);
+  }
+  const y = top-(top-base)*0.32;
+  endPanel(part, FRONT, x+0.01, y-0.045, y+0.045, -0.12, 0.12, STEEL, 0.78, 15);
+  for (const s of SIDES) {
+    const inner = half + 0.06;
+    panel(part, [g(lampY-0.085, s*inner), g(lampY+0.1, s*inner), g(lampY+0.17, s*outer),
+      g(lampY-0.085, s*outer)], CHROME, 0.97, FRONT, 4);
+    wire(part, [g(lampY-0.06, s*inner), g(lampY-0.06, s*outer), g(lampY+0.13, s*outer)], FRONT, 1, 12);
+    wire(part, [g(lampY-0.07, s*outer), g(lampY+0.12, s*outer)], FRONT, 1, 9, MARKER);
+  }
+}
+
+// Strapped cylindrical fuel tanks between the steps and drive wheels.
+function tanks(part, x0, x1, y, z, r) {
+  for (const s of SIDES) {
+    const start = part.length;
+    const circle = x => Array.from({length: 14}, (_, i) =>
+      [x, y+r*Math.cos(i*Math.PI/7), s*(z+r*Math.sin(i*Math.PI/7))]);
+    const a = circle(x0), b = circle(x1);
+    for (let i = 0; i < a.length; i++) {
+      const j = (i+1)%a.length;
+      const mid = (i+0.5)*Math.PI/7;
+      panel(part, [a[i], a[j], b[j], b[i]], Math.cos(mid)>0.45 ? TOP : SHADE, 0.23,
+        [0, Math.cos(mid), s*Math.sin(mid)], 9);
+    }
+    for (const x of [x0+0.14, x1-0.14]) wire(part, circle(x).slice(0, 8), [0, 0, s], 0.81, 12);
+    panel(part, a, STEEL, 0.57, REAR, 9);
+    panel(part, b, STEEL, 0.57, FRONT, 9);
+    for (let i = start; i < part.length; i++) part[i].side = s;
+  }
+}
+
 function buildTruckTemplate(kind) {
-  const o = new Obj(0, 2, 0);
-  const det = o.L('vehDim'), whl = o.L('wheel');
-  /* ---- tractor: hood, grille, bumper, fenders */
-  const hood = o.box(6.9, 1.1, -1.05, 9.4, 2.45, 1.05, 'veh');
-  const grille = o.F(hood, '+x', 'vehDim');
-  rectX(grille, 9.41, -0.78, 1.32, 0.78, 2.32);
-  seg(grille, 9.41, 1.62, -0.78, 9.41, 1.62, 0.78);
-  seg(grille, 9.41, 1.92, -0.78, 9.41, 1.92, 0.78);
-  seg(o.F(hood, '+y', 'vehDim'), 8.2, 2.45, -1.05, 8.2, 2.45, 1.05);          // hood seam
-  o.box(9.45, 0.62, -1.18, 9.72, 1.12, 1.18, 'veh');                            // bumper
-  arcZ(det, 7.85, 0.6, -1.12, 0.8, 8, 0.3, Math.PI - 0.3);                     // front fenders
-  arcZ(det, 7.85, 0.6, 1.12, 0.8, 8, 0.3, Math.PI - 0.3);
-  /* cab */
-  const cab = o.box(5.1, 1.0, -1.28, 6.9, 3.45, 1.28, 'veh');
-  const ws = o.F(cab, '+x', 'vehDim');
-  seg(ws, 6.9, 2.5, -1.12, 6.9, 3.28, -1.02);                                   // windshield
-  seg(ws, 6.9, 2.5, 1.12, 6.9, 3.28, 1.02);
-  seg(ws, 6.9, 2.5, -1.12, 6.9, 2.5, 1.12);
-  seg(ws, 6.9, 3.28, -1.02, 6.9, 3.28, 1.02);
-  const dR = o.F(cab, '+z', 'vehDim'), dL = o.F(cab, '-z', 'vehDim');
-  rectZ(dR, 1.29, 5.5, 2.5, 6.55, 3.2);                                         // door windows
-  rectZ(dL, -1.29, 5.5, 2.5, 6.55, 3.2);
-  seg(dL, 5.85, 1.15, -1.29, 5.85, 3.1, -1.29);                                 // door seams
-  seg(dR, 5.85, 1.15, 1.29, 5.85, 3.1, 1.29);
-  seg(det, 6.0, 0.72, -1.32, 6.7, 0.72, -1.32);                                 // cab steps
-  seg(det, 6.0, 0.72, 1.32, 6.7, 0.72, 1.32);
-  for (const s of [-1, 1]) {                                                    // mirrors
-    seg(det, 6.92, 2.45, 1.28 * s, 7.1, 2.95, 1.62 * s);
-    seg(det, 7.1, 2.6, 1.62 * s, 7.1, 3.05, 1.62 * s);
+  const o = roadModel(0, 2);
+  trailer(o, kind === 'chassis');
+  const drive = roadSection(o, 3.8);
+  for (const x of [3.18, 4.46]) axle(o, drive, x, 0.55, 1.22, true);
+  block(drive.frame, 2.38, 0.69, -0.53, 5.12, 1.06, 0.53, SHADE);
+  block(drive.body, 3.13, 1.11, -0.58, 4.48, 1.29, 0.58, STEEL, 0.45, 6);
+  for (const s of SIDES) {
+    endPanel(drive.body, REAR, 2.54, 0.16, 1.1, 0.58*s, 1.2*s, SHADE, 0.4, 9);
+    wire(drive.body, [[2.54, 0.92, s*1.21], [2.76, 1.14, s*1.21], [4.96, 1.14, s*1.21]], [0, 0, s], 0.53, 7);
   }
-  /* roof fairing bridging the cab to trailer height */
-  for (const s of [-1, 1]) {
-    seg(det, 6.85, 3.45, 1.02 * s, 5.5, 4.15, 0.92 * s);
-    seg(det, 5.5, 4.15, 0.92 * s, 5.12, 3.45, 0.92 * s);
-  }
-  seg(det, 5.5, 4.15, -0.92, 5.5, 4.15, 0.92);
-  for (const s of [-1.22, 1.22]) {                                              // twin stacks + shields
-    seg(det, 5.2, 3.45, s, 5.2, 4.6, s);
-    seg(det, 5.03, 3.45, s, 5.03, 4.3, s);
-  }
-  o.box(5.5, 0.5, -1.32, 7.2, 1.05, -0.98, 'vehDim');                           // fuel tanks
-  o.box(5.5, 0.5, 0.98, 7.2, 1.05, 1.32, 'vehDim');
-  seg(det, -1.2, 0.98, -0.9, 5.1, 0.98, -0.9);                                  // frame rails
-  seg(det, -1.2, 0.98, 0.9, 5.1, 0.98, 0.9);
-  o.box(2.2, 1.02, -0.75, 3.6, 1.24, 0.75, 'vehDim');                           // fifth wheel
-  const wheels = [
-    { x: 7.85, y: 0.6, z: -1.15, r: 0.6 }, { x: 7.85, y: 0.6, z: 1.15, r: 0.6 },
-    { x: 4.5, y: 0.55, z: -1.15, r: 0.55 }, { x: 4.5, y: 0.55, z: 1.15, r: 0.55 },
-    { x: 3.2, y: 0.55, z: -1.15, r: 0.55 }, { x: 3.2, y: 0.55, z: 1.15, r: 0.55 },
-    { x: -6.5, y: 0.5, z: -1.15, r: 0.5 }, { x: -6.5, y: 0.5, z: 1.15, r: 0.5 },
-    { x: -7.7, y: 0.5, z: -1.15, r: 0.5 }, { x: -7.7, y: 0.5, z: 1.15, r: 0.5 }
-  ];
-  o.lightsF = [[9.74, 0.95, -0.85], [9.74, 0.95, 0.85]];
-  o.lightsM = [[6.92, 3.52, -0.45], [6.92, 3.56, 0], [6.92, 3.52, 0.45]];   // cab roof markers
-  if (kind === 'chassis') {
-    /* ---- skeletal container chassis with a 40' box locked on */
-    for (const sz of [-0.55, 0.55]) {
-      seg(det, -9.3, 1.15, sz, 3.9, 1.15, sz);                                  // spine rails
-      seg(det, -9.3, 0.95, sz, 3.9, 0.95, sz);
-      seg(det, 3.9, 1.15, sz, 4.6, 1.32, sz);                                   // gooseneck
-      seg(det, -9.3, 0.95, sz, -9.3, 1.15, sz);
+
+  const cab = roadSection(o, 6.04);
+  block(cab.frame, 5.02, 0.67, -0.6, 7.28, 1.03, 0.6, SHADE);
+  tanks(cab.frame, 5.13, 6.15, 0.72, 0.89, 0.32);
+  const c = cab.body;
+  // Integrated high-roof sleeper and wind deflector, narrowing at the crown.
+  coachwork(c, [[5.03, 1.08], [5.03, 3.96, 1.18], [5.27, 4.06, 1.14], [5.79, 4.02, 1.1],
+    [6.37, 3.8, 1.06], [6.89, 3.38, 1.02], [7.33, 2.28, 1.14], [7.31, 1.1]], 1.16);
+  windshield(c, 7.31, 2.38, 6.93, 3.28, 1.04, 0.94);
+  for (const s of SIDES) {
+    const side = [0, 0, s], z = 1.166*s;
+    flank(c, z, [[6.17, 2.19], [6.17, 3.24], [6.78, 3.24], [7.16, 2.38], [6.94, 2.19]], GLASS, 0.77, 3);
+    flank(c, z, [[5.28, 2.6], [5.28, 3.06], [5.84, 3.06], [5.84, 2.6]], GLASS, 0.57, 7);
+    wire(c, [[6.03, 3.4, z], [6.03, 1.22, z], [7.04, 1.22, z], [7.16, 2.18, z]], side, 0.61, 8);
+    wire(c, [[6.16, 1.99, z], [6.38, 1.99, z]], side, 0.94, 13);
+    wire(c, [[5.06, 1.57, z], [7.16, 1.57, z]], side, 0.28, 12);
+    flank(c, z, [[5.23, 1.75], [5.23, 2.27], [5.8, 2.27], [5.8, 1.75]], SHADE, 0.49, 15);
+    wire(c, [[5.43, 2.18, z], [5.58, 2.18, z]], side, 0.84, 17);
+    wire(c, [[5.13, 3.77, z], [5.72, 3.76, z], [6.34, 3.55, 1.09*s]], side, 0.44, 10);
+    wire(c, [[5.08, 3.36, z], [6.87, 3.36, z]], side, 0.67, 7);
+    // Exhaust stack with heat shield and offset tip.
+    wire(c, [[5.16, 1.14, z], [4.93, 1.47, z], [4.93, 3.88, z], [4.83, 4.01, z]], side, 0.94, 7);
+    for (const y of [1.8, 2.81]) wire(c, [[4.89, y, z], [5.14, y, z]], side, 0.72, 15);
+    flank(c, z, [[4.86, 1.61], [4.86, 3.1], [5.01, 3.1], [5.01, 1.61]], STEEL, 0.58, 11);
+    for (let i = 0; i < 3; i++) {
+      const y = 0.39+i*0.24;
+      sideBlock(c, s, 6.22, y, s*1.01-0.18, 7.07, y+0.08, s*1.01+0.18, STEEL, 0.49, 7);
     }
-    for (const cx of [-9.0, -6.2, -3.4, -0.6, 2.2]) seg(det, cx, 1.15, -0.55, cx, 1.15, 0.55);
-    for (const px of [-8.8, 3.2]) for (const pz of [-1.2, 1.2]) {              // twist-lock posts
-      seg(det, px, 1.15, pz * 0.46, px, 1.3, pz);
+  }
+  mirrors(c, 7.09, 2.57, 1.15, 1.04);
+  o.lightsM = [-0.84, -0.32, 0, 0.32, 0.84].map(z => [6.9, 3.39, z]);
+  for (const [x, y, z] of o.lightsM) wire(c, [[x, y, z-0.05], [x, y, z+0.05]], FRONT, 1, 7, MARKER);
+
+  const front = roadSection(o, 8.47);
+  axle(o, front, 7.94, 0.56, 1.19);
+  block(front.frame, 7.18, 0.64, -0.59, 9.52, 0.94, 0.59, SHADE);
+  const h = front.body;
+  coachwork(h, [[7.14, 1.32, 1.04], [7.14, 2.33, 1.04], [7.63, 2.28, 0.94],
+    [9.21, 1.96, 0.78], [9.49, 1.79, 0.73], [9.49, 1.11]], 0.72);
+  for (const s of SIDES) {
+    const z = 1.23*s, side = [0, 0, s];
+    const edge = [[7.11, 1.35], [7.46, 1.53], [7.95, 1.55], [8.27, 1.5], [9.37, 1.22], [9.51, 1.14]];
+    const fender = [[7.11, 0.56], ...edge, [9.51, 0.74], [8.64, 0.65], ...arch(7.94, 0.56, 0.09)];
+    // The upper flange is piecewise planar where the fender rolls over the wheel.
+    for (let i = 1; i < edge.length; i++) {
+      const [x0, y0] = edge[i-1], [x1, y1] = edge[i];
+      panel(h, [[x0, y0, z], [x1, y1, z], [x1, y1+0.06, s*0.78], [x0, y0+0.06, s*0.78]], TOP, 0.25, [y0-y1, x1-x0, 0]);
+      h[h.length-1].side = s;
     }
-    o.box(-8.4, 0.5, -1.0, -5.9, 0.95, 1.0, 'vehDim');                          // rear bogie frame
-    seg(det, -9.25, 0.55, -0.95, -9.25, 1.15, -0.95);                           // underride guard
-    seg(det, -9.25, 0.55, 0.95, -9.25, 1.15, 0.95);
-    seg(det, -9.25, 0.55, -0.95, -9.25, 0.55, 0.95);
-    seg(det, -0.6, 0.55, -0.98, -0.6, 0.95, -0.98);                             // landing gear
-    seg(det, -0.6, 0.55, 0.98, -0.6, 0.95, 0.98);
-    rectZ(det, -1.18, -8.5, 0.55, -8.1, 0.95);                                  // mud flaps
-    rectZ(det, 1.18, -8.5, 0.55, -8.1, 0.95);
-    container(o, -8.9, 1.3, -1.28, 12.2, 2.6, 2.56, 2, 'veh', 'vehDim', 'std');
-    o.lightsR = [[-9.35, 1.0, -0.9], [-9.35, 1.0, 0.9]];
-    o.lightsRM = [[-8.92, 3.95, -1.22], [-8.92, 3.95, 1.22]];
-    for (const w of wheels) wheelPro(whl, w.x, w.y, w.z, w.r);
-    o.wheels = wheels;
-    o.shadow(-9.3, -1.3, 9.7, 1.3);
-    return o.done();
+    wire(h, edge.map(([x, y]) => [x, y+0.06, s*0.78]), side, 0.53, 9);
+    flank(h, z, fender, STEEL, 0.67);
+    wire(h, arch(7.94, 0.56, 0.15).map(([x, y]) => [x, y, z]), side, 0.56, 10);
+    wire(h, [[7.31, 2.34, s*0.68], [9.21, 1.97, s*0.47], [9.47, 1.82, s*0.47]], UP, 0.6, 10);
+    wire(h, [[8.93, 1.04, z], [9.34, 1.04, z], [9.44, 1.11, z]], side, 0.86, 12, MARKER);
+    wire(h, [[8.74, 0.81, z], [9.44, 0.81, z]], side, 0.54, 12);
+    for (let i = 0; i < 5; i++) {
+      const x = 7.47+i*0.11;
+      wire(h, [[x, 1.73, s*0.83], [x+0.08, 1.99, s*0.91]], side, 0.62, 18);
+    }
   }
-  /* ---- box trailer */
-  const tr = o.box(-9.3, 1.5, -1.3, 4.4, 4.35, 1.3, 'veh');
-  const sL = o.F(tr, '-z', 'vehDim'), sR = o.F(tr, '+z', 'vehDim');
-  for (let x = -8.75; x < 4.1; x += 1.2) {                                      // corrugation ribs
-    seg(sL, x, 1.64, -1.3, x, 4.21, -1.3);
-    seg(sR, x, 1.64, 1.3, x, 4.21, 1.3);
-  }
-  for (const [s, arr] of [[-1.3, sL], [1.3, sR]]) {                             // top/bottom rails
-    seg(arr, -9.1, 1.64, s, 4.2, 1.64, s);
-    seg(arr, -9.1, 4.21, s, 4.2, 4.21, s);
-  }
-  const rr = o.F(tr, '-x', 'vehDim');
-  rectX(rr, -9.31, -1.12, 1.66, 1.12, 4.18);                                    // rear door frame
-  for (const fz of [-0.82, -0.32, 0.32, 0.82]) seg(rr, -9.31, 1.72, fz, -9.31, 4.12, fz); // lock rods
-  seg(rr, -9.31, 2.65, -0.5, -9.31, 2.65, 0.5);                                 // rod handles
-  seg(det, -9.2, 0.55, -0.95, -9.2, 1.5, -0.95);                                // underride guard
-  seg(det, -9.2, 0.55, 0.95, -9.2, 1.5, 0.95);
-  seg(det, -9.2, 0.55, -0.95, -9.2, 0.55, 0.95);
-  seg(det, -0.6, 0.55, -0.98, -0.6, 1.5, -0.98);                                // landing gear
-  seg(det, -0.6, 0.55, 0.98, -0.6, 1.5, 0.98);
-  seg(det, -0.6, 0.92, -0.98, -0.6, 0.92, 0.98);
-  rectZ(det, -1.18, -8.5, 0.55, -8.1, 1.5);                                     // mud flaps
-  rectZ(det, 1.18, -8.5, 0.55, -8.1, 1.5);
-  for (const w of wheels) wheelPro(whl, w.x, w.y, w.z, w.r);
-  o.wheels = wheels;
-  o.lightsR = [[-9.35, 1.75, -1.15], [-9.35, 1.75, 1.15]];
-  o.lightsRM = [[-9.32, 4.26, -1.22], [-9.32, 4.26, 1.22]];                // trailer top markers
-  o.shadow(-9.3, -1.3, 9.7, 1.3);
+  const bumper = roadSection(o, 9.56).body;
+  block(bumper, 9.31, 0.48, -1.22, 9.71, 0.8, 1.22, STEEL, 0.71);
+  endPanel(bumper, FRONT, 9.72, 0.55, 0.71, -0.57, 0.57, GLASS, 0.53, 12);
+  endPanel(bumper, FRONT, 9.51, 0.8, 1.18, -1.22, 1.22, STEEL, 0.58);
+  grille(bumper, 9.53, 0.82, 1.83, 0.69, 1.01, 1.19);
+  o.lightsF = SIDES.map(s => [9.56, 1.02, 0.94*s]);
+  o.shadow(2.52, -1.15, 9.71, 1.15);
   return o.done();
 }
 
-function buildLocoTemplate() {
-  const o = new Obj(0, 2, 0);
-  const veh = o.L('veh'), det = o.L('vehDim'), whl = o.L('wheel');
-  /* frame deck + pilots (plow front) */
-  o.box(-9.5, 1.0, -1.5, 9.5, 1.35, 1.5, 'veh');
-  seg(veh, 9.5, 1.0, -1.5, 10.05, 0.35, -1.1);
-  seg(veh, 9.5, 1.0, 1.5, 10.05, 0.35, 1.1);
-  seg(veh, 10.05, 0.35, -1.1, 10.05, 0.35, 1.1);
-  seg(det, 9.5, 1.0, 0, 10.05, 0.35, 0);
-  seg(veh, -9.5, 1.0, -1.5, -9.9, 0.45, -1.15);
-  seg(veh, -9.5, 1.0, 1.5, -9.9, 0.45, 1.15);
-  seg(veh, -9.9, 0.45, -1.15, -9.9, 0.45, 1.15);
-  /* corner steps */
-  for (const sx of [9.2, -9.2]) {
-    const d = sx > 0 ? 0.45 : -0.45;
-    for (const sz of [-1.46, 1.46]) {
-      seg(det, sx, 0.55, sz, sx + d, 0.55, sz);
-      seg(det, sx, 0.85, sz, sx + d * 0.7, 0.85, sz);
+/* Terminal tractor on a 40 ft yard chassis, after the Kalmar Ottawa / Capacity
+   type: a narrow one-seat cab offset to the driver's side, the engine under a
+   low hood beside it, a vertical stack, and a hydraulic fifth wheel behind the
+   cab that carries the chassis' upper coupler plate. The crane sets its load on
+   the chassis at (0, 1.25, 0); the twist locks stay at that datum and the cab,
+   stack and air lines stay clear of the spreader. `loaded` carries that same
+   container inside the model so it occludes and is occluded correctly. */
+function buildYardTruckTemplate(loaded) {
+  const o = roadModel(1.5, 1.6);
+  const DECK = 1.25, REARX = -6.6, NOSE = 6.25, KING = 5.45;
+  /* chassis: tandem and rear bolster, main beams, coupling at the front */
+  const tail = roadSection(o, -5.2), mid = roadSection(o, -0.4), hitch = roadSection(o, 5.2);
+  const beams = (sec, x0, x1) => { for (const s of SIDES) block(sec.frame, x0, 0.99, s * 0.51 - 0.07, x1, DECK, s * 0.51 + 0.07, SHADE, 0.5); };
+  beams(tail, REARX, -3.6); beams(mid, -3.6, 4.4); beams(hitch, 4.4, NOSE);
+  for (const x of [-4.25, -2.15, -0.05, 2.05]) block((x < -3.6 ? tail : mid).frame, x, DECK - 0.15, -0.99, x + 0.1, DECK, 0.99, SHADE, 0.35, 9);
+  for (const x of [-5.57, -4.35]) axle(o, tail, x, 0.5, 1.22, true);
+  block(tail.frame, -5.9, 0.68, -0.62, -4.02, 1.0, 0.62, SHADE, 0.45, 6);                 // tandem slider
+  // Bolsters with twist locks at the four corners, upper coupler plate at the kingpin.
+  block(tail.body, REARX, DECK - 0.17, -1.25, REARX + 0.27, DECK, 1.25, STEEL, 0.6);
+  block(hitch.body, NOSE - 0.27, DECK - 0.17, -1.25, NOSE, DECK, 1.25, STEEL, 0.6);
+  for (const x of [REARX + 0.13, NOSE - 0.13]) for (const sz of SIDES) {
+    block((x < 0 ? tail : hitch).body, x - 0.08, DECK, sz * 1.18 - 0.06, x + 0.08, DECK + 0.05, sz * 1.18 + 0.06, TOP, 0.6, 12);
+  }
+  block(hitch.frame, 4.85, 0.93, -0.62, NOSE - 0.27, 0.99, 0.62, SHADE, 0.45, 6);
+  // Rear underride guard, lamps and reflectors.
+  for (const sz of SIDES) {
+    block(tail.body, REARX + 0.04, 0.45, sz * 0.87 - 0.06, REARX + 0.19, 0.99, sz * 0.87 + 0.06, SHADE, 0.36, 7);
+    endPanel(tail.body, REAR, REARX - 0.01, 1.1, 1.22, sz * 0.72, sz * 1.08, TAIL, 0.3, 5);
+  }
+  block(tail.body, REARX, 0.4, -1.18, REARX + 0.15, 0.54, 1.18, STEEL, 0.64);
+  for (const sz of SIDES) endPanel(tail.body, REAR, -5.0, 0.16, 0.98, sz * 0.66, sz * 1.24, SHADE, 0.36, 8);   // mud flaps
+  if (loaded) {
+    const box = new Obj(0, DECK + 1.3, 0);
+    container(box, -6.1, DECK, -1.28, 12.2, 2.6, 2.56, 2, 'veh', 'vehDim', 'std');
+    mid.solid = box.done();
+  }
+
+  /* tractor: rails, lifting fifth wheel and rear ramp under the chassis plate */
+  const fw = hitch.frame;
+  for (const s of SIDES) block(fw, 4.28, 0.52, s * 0.42 - 0.06, 9.3, 0.86, s * 0.42 + 0.06, SHADE, 0.5);
+  panel(fw, [[4.28, 0.6, -0.62], [4.28, 0.6, 0.62], [4.82, 0.86, 0.62], [4.82, 0.86, -0.62]], STEEL, 0.55, [-0.43, 0.9, 0]);
+  block(fw, 4.82, 0.74, -0.46, 6.05, 0.86, 0.46, SHADE, 0.5, 5);                              // lift boom
+  block(fw, KING - 0.52, 0.86, -0.52, KING + 0.46, 0.93, 0.52, STEEL, 0.6);                 // fifth wheel
+  const plate = ring(14, 0.47, 0, KING).map(([x, z]) => [x, 0.932, z]);
+  wire(fw, [...plate, plate[0]], UP, 0.5, 8);
+  wire(fw, [[KING - 0.5, 0.934, 0], [KING, 0.934, 0]], UP, 0.7, 8);                           // throat
+  axle(o, hitch, 5.15, 0.52, 1.22, true);
+  for (const s of SIDES) {
+    sided(hitch, s, (part, near) => {
+      // Quarter fender over the drive duals, with its mud flap.
+      panel(part, [[4.55, 1.13, s * 0.72], [5.78, 1.13, s * 0.72], [5.78, 1.13, s * 1.27], [4.55, 1.13, s * 1.27]], TOP, 0.6, UP);
+      flank(part, s * 1.27, [[4.55, 0.98], [4.55, 1.13], [5.78, 1.13], [5.78, 0.98]], STEEL, 0.6, 0);
+      if (!near) return;
+      endPanel(part, REAR, 4.5, 0.3, 1.13, s * 0.72, s * 1.25, SHADE, 0.45, 6);
+      wire(part, [[5.2, 1.13, s * 0.75], [5.2, 0.76, s * 0.75]], null, 0.4, 12);
+    });
+  }
+  // Coiled air and electrical lines from the back of the cab to the chassis.
+  for (const [z, st] of [[-0.62, '#d07a86'], [-0.48, STYLES.veh.css], [-0.34, '#7ea2d8']]) {
+    const line = [];
+    for (let k = 0; k <= 8; k++) {
+      const t = k / 8;
+      line.push([6.54 - 0.16 * t + Math.sin(t * Math.PI * 3) * 0.04, 2.05 - 0.9 * t + 0.25 * t * t, z + Math.cos(t * Math.PI * 3) * 0.04]);
     }
+    wire(hitch.body, line, null, 0.55, 9, st);
   }
-  /* long hood with panel seams + radiator grilles */
-  const hood = o.box(-8.9, 1.35, -1.3, 3.2, 3.75, 1.3, 'veh');
-  const hL = o.F(hood, '-z', 'vehDim'), hR = o.F(hood, '+z', 'vehDim'), hT = o.F(hood, '+y', 'vehDim');
-  for (let x = -7.4; x < 3; x += 1.75) {
-    seg(hL, x, 1.5, -1.3, x, 3.6, -1.3);
-    seg(hR, x, 1.5, 1.3, x, 3.6, 1.3);
+
+  /* cab offset to the driver's side (-z); engine hood and stack beside it */
+  const cabSec = roadSection(o, 7.65), c = cabSec.body;
+  const CZ0 = -1.28, CZ1 = 0.12, CY = 1.22, ROOF = 3.28;
+  const hood = part => {
+    prismZ(part, [[6.55, 1.12], [6.55, 2.08], [8.72, 2.08], [9.16, 1.78], [9.16, 1.12]], 0.17, 1.28, STEEL, 0.64);
+    for (let x = 6.9; x < 8.6; x += 0.18) wire(part, [[x, 2.082, 0.45], [x, 2.082, 1.0]], UP, 0.34, 11);
+    wire(part, [[6.62, 1.3, 1.282], [8.9, 1.3, 1.282]], [0, 0, 1], 0.4, 8);
+    // Vertical stack with a heat shield and rain-cap elbow.
+    cylY(part, 6.82, 0.98, 2.08, 3.52, 0.085, 8, SHADE, 0.6, 5, false);
+    wire(part, [[6.82, 3.52, 0.98], [6.9, 3.62, 0.98], [7.02, 3.65, 0.98]], null, 0.7, 6);
+    flank(part, 1.08, [[6.7, 2.35], [6.7, 3.0], [6.95, 3.0], [6.95, 2.35]], STEEL, 0.55, 8);
+  };
+  let start = cabSec.back.length; hood(cabSec.back); tagFrom(cabSec.back, start, -1);
+  // Fuel tank, steps and the cab mounts on the driver's side.
+  block(cabSec.frame, 6.62, 0.42, -1.26, 7.05, 1.12, -0.74, STEEL, 0.55);
+  for (const y of [0.52, 0.86]) block(cabSec.frame, 7.12, y - 0.05, -1.3, 7.98, y, -0.96, TOP, 0.55, 6);
+  block(cabSec.frame, 6.6, 0.86, -1.2, 8.7, CY, 0.1, SHADE, 0.45);
+  prismZ(c, [[6.55, CY], [6.55, ROOF - 0.08], [6.66, ROOF], [8.6, ROOF], [8.76, ROOF - 0.14], [8.76, CY]], CZ0, CZ1, STEEL, 0.66);
+  // Wrap-around glazing: big side lights, the rear door window over the fifth wheel.
+  flank(c, CZ0 - 0.002, [[6.72, 1.98], [6.72, 3.1], [8.6, 3.1], [8.6, 1.98]], GLASS, 0.74, 3);
+  flank(c, CZ1 + 0.002, [[6.72, 2.2], [6.72, 3.1], [8.6, 3.1], [8.6, 2.2]], GLASS, 0.74, 3);
+  endPanel(c, FRONT, 8.765, 1.9, 3.08, CZ0 + 0.08, CZ1 - 0.06, GLASS, 0.78, 3);
+  endPanel(c, REAR, 6.545, 1.95, 3.06, -1.12, -0.14, GLASS, 0.72, 3);
+  wire(c, [[6.54, 1.3, -1.16], [6.54, 3.14, -1.16], [6.54, 3.14, -0.08], [6.54, 1.3, -0.08]], REAR, 0.5, 8);  // rear door
+  wire(c, [[7.95, 1.98, CZ0 - 0.004], [7.95, 3.1, CZ0 - 0.004]], [0, 0, -1], 0.7, 6);
+  wire(c, [[7.0, 1.3, CZ0 - 0.004], [7.0, 3.15, CZ0 - 0.004], [7.95, 3.15, CZ0 - 0.004], [7.95, 1.3, CZ0 - 0.004]], [0, 0, -1], 0.5, 8);
+  wire(c, [[7.78, 1.75, CZ0 - 0.006], [7.9, 1.75, CZ0 - 0.006]], [0, 0, -1], 0.9, 12);
+  wire(c, [[8.765, 2.5, CZ0 + 0.1], [8.765, 2.04, -0.5]], FRONT, 0.6, 14);                    // wiper
+  for (const gx of [7.04, 7.92]) wire(c, [[gx, 1.45, -1.32], [gx, 2.7, -1.32]], null, 0.6, 9);   // grab handles
+  block(c, 7.45, ROOF, -0.78, 7.85, ROOF + 0.18, -0.38, MARKER, 0.4, 5);                     // amber beacon
+  mirrors(c, 8.62, 2.6, 1.28, 0.8);
+  start = c.length; hood(c); tagFrom(c, start, 1);
+
+  /* front axle, fenders, bumper and lamps */
+  const front = roadSection(o, 8.75);
+  axle(o, front, 8.1, 0.52, 1.12);
+  for (const s of SIDES) {
+    const z = s * 1.27;
+    wire(front.body, arch(8.1, 0.52, 0.1).map(([x, y]) => [x, y, z]), [0, 0, s], 0.6, 7);
   }
-  for (let i = 0; i < 5; i++) {
-    seg(hL, -8.6 + i * 0.32, 2.85, -1.3, -8.35 + i * 0.32, 3.55, -1.3);
-    seg(hR, -8.6 + i * 0.32, 2.85, 1.3, -8.35 + i * 0.32, 3.55, 1.3);
-  }
-  o.box(-6.6, 3.75, -0.95, -4.4, 4.18, 0.95, 'vehDim');                         // dynamic brake blister
-  circleY(hT, -7.95, 3.78, 0, 0.78, 10);                                        // roof fans
-  circleY(hT, -2.9, 3.78, 0, 0.72, 10);
-  circleY(hT, -1.35, 3.78, 0, 0.72, 10);
-  o.box(0.5, 3.75, -0.32, 1.15, 4.2, 0.32, 'vehDim');                           // exhaust stack
-  /* cab: split windshield, side windows, horn */
-  const cab = o.box(3.2, 1.35, -1.5, 5.9, 4.3, 1.5, 'veh');
-  const cw = o.F(cab, '+x', 'vehDim');
-  seg(cw, 5.9, 3.3, -1.28, 5.9, 4.08, -1.18);
-  seg(cw, 5.9, 3.3, 1.28, 5.9, 4.08, 1.18);
-  seg(cw, 5.9, 3.3, 0, 5.9, 4.08, 0);
-  seg(cw, 5.9, 3.3, -1.28, 5.9, 3.3, 1.28);
-  seg(cw, 5.9, 4.08, -1.18, 5.9, 4.08, 1.18);
-  rectZ(o.F(cab, '+z', 'vehDim'), 1.51, 3.6, 3.05, 4.75, 3.8);
-  rectZ(o.F(cab, '-z', 'vehDim'), -1.51, 3.6, 3.05, 4.75, 3.8);
-  o.box(4.3, 4.3, -0.28, 4.95, 4.55, 0.28, 'vehDim');                           // horn cluster
-  /* nose (short hood) with number board */
-  const nose = o.box(5.9, 1.35, -1.15, 8.9, 2.6, 1.15, 'veh');
-  rectX(o.F(nose, '+x', 'vehDim'), 8.91, -0.55, 2.12, 0.55, 2.5);
-  o.box(6.15, 2.6, -0.85, 7.35, 2.95, 0.85, 'vehDim');
-  /* handrails with stanchions */
-  for (const s of [-1.44, 1.44]) {
-    seg(det, -9.3, 2.1, s, 9.3, 2.1, s);
-    for (let x = -9.0; x <= 9.2; x += 1.85) seg(det, x, 1.35, s, x, 2.1, s);
-  }
-  /* chamfered fuel tank */
-  o.box(-2.4, 0.5, -1.12, 2.4, 1.0, 1.12, 'vehDim');
-  seg(det, -2.4, 0.5, -1.12, -2.9, 0.78, -1.12);
-  seg(det, 2.4, 0.5, -1.12, 2.9, 0.78, -1.12);
-  seg(det, -2.4, 0.5, 1.12, -2.9, 0.78, 1.12);
-  seg(det, 2.4, 0.5, 1.12, 2.9, 0.78, 1.12);
-  /* bogies: shaped sideframes + 3 axles each, rim + hub */
-  const wheels = [];
-  for (const bc of [-5.2, 4.9]) {
-    for (const s of [-1.32, 1.32]) {
-      seg(det, bc - 2.0, 0.9, s, bc + 2.0, 0.9, s);
-      seg(det, bc - 2.0, 0.9, s, bc - 1.6, 0.42, s);
-      seg(det, bc + 2.0, 0.9, s, bc + 1.6, 0.42, s);
-      seg(det, bc - 1.6, 0.42, s, bc + 1.6, 0.42, s);
-    }
-    for (const dx of [-1.4, 0, 1.4]) {
-      wheels.push({ x: bc + dx, y: 0.67, z: -0.86, r: 0.62 }, { x: bc + dx, y: 0.67, z: 0.86, r: 0.62 });
-    }
-  }
-  for (const w of wheels) wheelPro(whl, w.x, w.y, w.z, w.r, 0.24);
-  o.wheels = wheels;
-  o.lightsF = [[8.92, 2.35, -0.28], [8.92, 2.35, 0.28], [9.7, 1.15, -0.88], [9.7, 1.15, 0.88]];
-  o.lightsR = [[-9.55, 3.2, 0]];
-  o.shadow(-9.9, -1.5, 10.05, 1.5);
+  block(front.body, 9.12, 0.42, -1.28, 9.42, 0.86, 1.28, STEEL, 0.7);
+  endPanel(front.body, FRONT, 9.161, 1.18, 1.68, 0.36, 1.08, GLASS, 0.62, 4);
+  for (let k = 0; k < 4; k++) wire(front.body, [[9.163, 1.24 + k * 0.12, 0.4], [9.163, 1.24 + k * 0.12, 1.04]], FRONT, 0.5, 9);
+  // Head lamps on the hood corner and under the windshield, small bumper reflectors.
+  endPanel(front.body, FRONT, 9.165, 1.36, 1.56, 1.1, 1.24, CHROME, 0.9, 5);
+  endPanel(front.body, FRONT, 8.77, 1.42, 1.6, -1.18, -1.0, CHROME, 0.9, 5);
+  for (const z of [-1.08, 1.08]) endPanel(front.body, FRONT, 9.425, 0.6, 0.68, z - 0.07, z + 0.07, MARKER, 0.8, 9);
+  o.road.sort((a, b) => a.x - b.x);
+  o.lightsF = [[9.18, 1.46, 1.17], [8.79, 1.51, -1.09]];
+  o.lightsR = SIDES.map(s => [REARX - 0.03, 1.16, 0.9 * s]);
+  o.front = 9.42;
+  o.beacon = [7.65, ROOF + 0.22, -0.58];
+  o.shadow(REARX, -1.25, 9.42, 1.28);
   return o.done();
 }
 
-function buildWellcarTemplate(loaded) {
-  const o = new Obj(0, 1.5, 0);
-  const veh = o.L('veh'), det = o.L('vehDim'), whl = o.L('wheel');
-  /* lattice side sills: chords + posts + alternating diagonals */
-  for (const s of [-1.3, 1.3]) {
-    seg(veh, -7.6, 1.78, s, 7.6, 1.78, s);
-    seg(veh, -7.6, 0.62, s, 7.6, 0.62, s);
-    seg(veh, -7.6, 0.62, s, -7.6, 1.78, s);
-    seg(veh, 7.6, 0.62, s, 7.6, 1.78, s);
-    let flip = 1;
-    for (let x = -6.2; x < 6.3; x += 1.55) {
-      seg(det, x, 0.62, s, x, 1.78, s);
-      seg(det, x, flip > 0 ? 0.62 : 1.78, s, x + 1.55, flip > 0 ? 1.78 : 0.62, s);
-      flip = -flip;
+/* Crew-cab pickups, including a utility variant with a lockbox and rack. */
+function buildPickupTemplate(service = false) {
+  const o = roadModel(0, 0.98);
+  const tail = roadSection(o, -2.8).body;
+  const bed = roadSection(o, -1.93);
+  axle(o, bed, -1.83, 0.405, 1.02);
+  block(bed.frame, -2.73, 0.46, -0.54, -0.78, 0.69, 0.54, SHADE);
+  const b = bed.body;
+  // Recessed bed liner, inner walls and rolled bed rails.
+  block(bed.frame, -2.75, 0.66, -0.91, -0.87, 0.84, 0.91, SHADE);
+  panel(bed.frame, [[-2.67, 0.85, -0.87], [-0.92, 0.85, -0.87], [-0.92, 0.85, 0.87], [-2.67, 0.85, 0.87]], GLASS, 0.37, UP);
+  for (let z = -0.72; z<=0.72; z += 0.18) wire(bed.frame, [[-2.66, 0.85, z], [-0.94, 0.85, z]], UP, 0.41, 14);
+  endPanel(bed.frame, FRONT, -2.66, 0.83, 1.31, -0.89, 0.89, SHADE, 0.48);
+  for (const s of SIDES) {
+    const z = s*1.017, side = [0, 0, s], inner = 0.88*s;
+    panel(bed.frame, [[-2.7, 0.84, inner], [-2.7, 1.32, inner], [-0.86, 1.32, inner], [-0.86, 0.84, inner]], SHADE, 0.47, [0, 0, -s]);
+    panel(b, [[-2.76, 1.32, z], [-2.76, 1.32, inner], [-0.86, 1.32, inner], [-0.86, 1.32, z]], TOP, 0.65, UP);
+    flank(b, z, [[-2.77, 0.52], [-2.77, 1.32], [-0.85, 1.32], [-0.85, 0.48], ...arch(-1.83, 0.405, 0.065)], STEEL, 0.76);
+    wire(b, arch(-1.83, 0.405, 0.12).map(([x, y]) => [x, y, z]), side, 0.63, 10);
+    wire(b, [[-2.77, 1.17, z], [-0.86, 1.17, z]], side, 0.6, 8);
+    if (s < 0) flank(b, z, [[-1.39, 0.93], [-1.39, 1.11], [-1.17, 1.11], [-1.17, 0.93]], STEEL, 0.56, 14);
+    flank(b, z, [[-2.78, 0.71], [-2.78, 1.23], [-2.58, 1.23], [-2.58, 0.75]], '#982a40', 0.58, 5);
+  }
+  panel(tail, [[-2.79, 1.32, -1.02], [-2.66, 1.32, -1.02], [-2.66, 1.32, 1.02], [-2.79, 1.32, 1.02]], TOP, 0.76, UP);
+  block(tail, -2.9, 0.4, -1.03, -2.65, 0.62, 1.03, STEEL, 0.74);
+  endPanel(tail, REAR, -2.78, 0.62, 1.31, -1.02, 1.02, STEEL, 0.68);
+  endPanel(tail, REAR, -2.79, 0.72, 1.02, -0.7, 0.7, SHADE, 0.48, 12);
+  endPanel(tail, REAR, -2.79, 1.08, 1.16, -0.19, 0.19, GLASS, 0.74, 7);
+  endPanel(tail, REAR, -2.91, 0.42, 0.59, -0.25, 0.25, SHADE, 0.58, 11);
+  for (const s of SIDES) endPanel(tail, REAR, -2.8, 0.7, 1.24, 0.85*s, s, TAIL, 0.57, 3);
+  if (service) {
+    block(b, -1.42, 1.31, -0.98, -0.88, 1.56, 0.98, TOP, 0.77);
+    for (const x of [-2.54, -1.03]) {
+      wire(b, [[x, 1.32, -0.98], [x, 2.12, -0.88], [x, 2.12, 0.88], [x, 1.32, 0.98]], null, 0.91, 3);
+    }
+    for (const s of SIDES) {
+      wire(b, [[-2.8, 2.12, s*0.88], [0.72, 2.12, s*0.88]], null, 0.9, 3);
+      wire(b, [[-2.54, 1.75, s*0.93], [-2.23, 2.12, s*0.88]], null, 0.79, 8);
+      wire(b, [[-1.03, 1.72, s*0.93], [-1.34, 2.12, s*0.88]], null, 0.79, 8);
+    }
+    endPanel(b, REAR, -1.43, 1.37, 1.47, -0.17, 0.17, GLASS, 0.64, 12);
+  }
+  const cab = roadSection(o, 0.27);
+  const c = cab.body;
+  block(cab.frame, -0.87, 0.44, -0.62, 1.33, 0.61, 0.62, SHADE);
+  coachwork(c, [[-0.84, 0.49], [-0.84, 1.34], [-0.75, 1.96, 0.87], [-0.56, 2.01, 0.84],
+    [0.66, 2.01, 0.84], [0.84, 1.94, 0.86], [1.46, 1.31, 0.98], [1.37, 0.49]], 1);
+  windshield(c, 1.42, 1.34, 0.88, 1.91, 0.91, 0.78);
+  panel(c, [[-0.83, 1.36, -0.83], [-0.76, 1.89, -0.76], [-0.76, 1.89, 0.76], [-0.83, 1.36, 0.83]], GLASS, 0.76, REAR);
+  wire(c, [[-0.77, 1.95, -0.23], [-0.77, 1.95, 0.23]], REAR, 0.96, 6, TAIL);
+  if (service) block(c, 0.09, 2.01, -0.54, 0.29, 2.12, 0.54, MARKER, 0.54, 4);
+  for (const s of SIDES) {
+    const side = [0, 0, s];
+    panel(c, [[-0.7, 1.29, s], [-0.63, 1.88, 0.88*s], [0.07, 1.88, 0.88*s], [0.07, 1.29, s]], GLASS, 0.68, side);
+    panel(c, [[0.18, 1.29, s], [0.18, 1.88, 0.88*s], [0.76, 1.88, 0.88*s], [1.32, 1.29, s]], GLASS, 0.68, side);
+    for (const x of [-0.72, 0.12, 1.28]) wire(c, [[x, 1.28, s], [x, 0.61, s]], side, 0.56, 9);
+    wire(c, [[-0.72, 0.61, s], [1.28, 0.61, s]], side, 0.52, 9);
+    for (const x of [-0.59, 0.26]) wire(c, [[x, 1.14, s], [x+0.2, 1.14, s]], side, 0.97, 13);
+    wire(c, [[-0.79, 1.06, s], [1.36, 1.06, s]], side, 0.31, 12);
+    wire(c, [[-0.82, 0.7, s], [1.26, 0.7, s]], side, 0.46, 10);
+    sideBlock(c, s, -0.86, 0.36, s-0.1, 1.23, 0.44, s+0.1, SHADE, 0.67, 7);
+  }
+  mirrors(c, 1.11, 1.43, 1, 0.62);
+  const hood = roadSection(o, 2.1);
+  axle(o, hood, 1.89, 0.405, 1.02);
+  block(hood.frame, 1.27, 0.5, -0.54, 2.74, 0.75, 0.54, SHADE);
+  const h = hood.body;
+  coachwork(h, [[1.34, 0.49], [1.34, 1.32], [2.42, 1.27], [2.77, 1.19], [2.8, 0.58],
+    [2.39, 0.5], ...arch(1.89, 0.405, 0.065)], 1.015);
+  for (const s of SIDES) {
+    wire(h, arch(1.89, 0.405, 0.12).map(([x, y]) => [x, y, 1.02*s]), [0, 0, s], 0.69, 10);
+    wire(h, [[1.41, 1.33, s*0.59], [2.57, 1.25, s*0.45], [2.71, 1.21, s*0.45]], UP, 0.7, 8);
+    wire(h, [[2.56, 1.09, s*1.02], [2.74, 1.09, s*1.02], [2.74, 0.91, s*1.02]], [0, 0, s], 0.86, 12, MARKER);
+    wire(h, [[1.37, 1.17, s*1.02], [2.76, 1.09, s*1.02]], [0, 0, s], 0.52, 8);
+  }
+  const bumper = roadSection(o, 2.85).body;
+  block(bumper, 2.67, 0.39, -1.01, 2.91, 0.65, 1.01, STEEL, 0.73);
+  grille(bumper, 2.81, 0.67, 1.17, 0.59, 0.98, 0.98);
+  endPanel(bumper, FRONT, 2.92, 0.45, 0.58, -0.48, 0.48, GLASS, 0.58, 8);
+  o.shadow(-2.92, -1, 2.93, 1);
+  return o.done();
+}
+
+/* ---- Diesel-electric locomotives ----
+   Running gear (trucks, fuel tank) is a lower layer of sections; the frame deck
+   is a base drawn after it; hoods, cab, nose and the end platforms are upper
+   sections ordered along the unit. Two original models:
+   - a six-axle wide-cab road unit in GE Evolution proportions (22.3 m over the
+     couplers, 42 in. wheels, flared rear radiator, 4.6 m tall);
+   - a four-axle low-nose road switcher in EMD GP proportions (18.0 m, 40 in.
+     wheels, Blomberg-style trucks) working the crane track. */
+function upperSection(o, x) {
+  const section = { x, wheels: [], back: [], frame: [], body: [], solid: null };
+  o.upper.push(section);
+  return section;
+}
+function locoTruck(section, tc, offsets, r, len) {
+  for (const a of offsets) railAxle(section, tc + a, r);
+  const L = len / 2;
+  for (const s of SIDES) {
+    sided(section, s, (part, near) => {
+      prismZ(part, [[tc - L, 0.8], [tc - L, 1.03], [tc - L + 0.24, 1.14], [tc + L - 0.24, 1.14], [tc + L, 1.03], [tc + L, 0.8]],
+        ...zr(s, 1.0, 1.15), SHADE, 0.66, near ? 0 : 3);
+      if (!near) return;
+      const n = [0, 0, s];
+      for (const a of offsets) {
+        const x = tc + a;
+        // Journal box in its pedestal, bearing cap, and the coil spring above it.
+        prismZ(part, [[x - 0.24, 0.3], [x - 0.24, 0.8], [x + 0.24, 0.8], [x + 0.24, 0.3]], ...zr(s, 0.99, 1.19), STEEL, 0.62);
+        panel(part, ring(8, 0.13, r, x, Math.PI / 8).map(([xx, y]) => [xx, y, s * 1.195]), TOP, 0.62, n, 6);
+        const coil = [];
+        for (let k = 0; k <= 5; k++) coil.push([x + (k % 2 ? 0.09 : -0.09), 0.84 + k * 0.05, s * 1.152]);
+        wire(part, coil, n, 0.55, 14);
+      }
+      // Brake cylinders between the axles.
+      for (let i = 0; i < offsets.length - 1; i++) {
+        const x = tc + (offsets[i] + offsets[i + 1]) / 2;
+        cylX(part, x - 0.2, x + 0.2, 0.62, s * 1.08, 0.12, 8, STEEL, 0.55, 9, 0, 3);
+      }
+    });
+  }
+  block(section.frame, tc - 0.32, 0.66, -1.0, tc + 0.32, 1.08, 1.0, SHADE, 0.45, 5);
+  for (let i = 0; i < offsets.length - 1; i++) {
+    const x = tc + (offsets[i] + offsets[i + 1]) / 2;
+    cylX(section.frame, x - 0.3, x + 0.3, 0.6, 0, 0.36, 10, SHADE, 0.35, 8);   // traction motor
+  }
+}
+/* Pilot, coupler, plow, ditch-light posts and the step wells at one end. */
+function locoEnd(sec, d, P, plow) {
+  const x1 = d * P.pilot, xin = d * (P.pilot - 0.62), face = d > 0 ? FRONT : REAR, b = sec.body;
+  const lo = Math.min(x1, xin), hi = Math.max(x1, xin);
+  // Pilot sheet and the anticlimber across the end of the frame.
+  endPanel(b, face, x1, 0.36, P.deck - 0.42, -P.half + 0.04, P.half - 0.04, STEEL, 0.66);
+  block(b, Math.min(x1, x1 + d * 0.06), P.deck - 0.5, -P.half, Math.max(x1, x1 + d * 0.06), P.deck - 0.36, P.half, TOP, 0.55, 6);
+  // Reflective safety chevrons on the pilot.
+  for (let k = -5; k <= 5; k++) {
+    const z = k * 0.27;
+    wire(b, [[x1 + d * 0.005, 0.46, z - 0.16], [x1 + d * 0.005, 0.98, z + 0.16]], face, 0.42, 11, MARKER);
+  }
+  if (plow) {
+    const tip = x1 + d * 0.3;
+    panel(b, [[x1, 0.62, -P.half + 0.1], [x1, 0.62, P.half - 0.1], [tip, 0.12, 0.95], [tip + d * 0.08, 0.12, 0], [tip, 0.12, -0.95]],
+      SHADE, 0.62, [d * 0.85, 0.53, 0]);
+    wire(b, [[x1, 0.62, 0], [tip + d * 0.08, 0.12, 0]], face, 0.45, 9);
+  }
+  // Coupler shank and knuckle at 34.5 in. above the rail, MU and brake hoses.
+  block(b, Math.min(x1, x1 + d * 0.3), 0.8, -0.12, Math.max(x1, x1 + d * 0.3), 0.96, 0.12, SHADE, 0.62, 4);
+  block(b, Math.min(x1 + d * 0.28, d * P.couple), 0.71, -0.2, Math.max(x1 + d * 0.28, d * P.couple), 1.03, 0.16, STEEL, 0.7, 3);
+  for (const z of [-0.55, -0.35, 0.38, 0.58]) {
+    wire(b, [[x1 + d * 0.02, 0.92, z], [x1 + d * 0.16, 0.6, z * 1.1], [x1 + d * 0.22, 0.66, z * 1.15]], face, 0.45, 13);
+  }
+  // Step wells at both corners: three treads, an inner wall and the grab rails.
+  for (const s of SIDES) {
+    const zo = s * P.half, zi = s * (P.half - 0.36), [za, zb] = zr(s, P.half - 0.36, P.half);
+    sided(sec, s, (part, near) => {
+      panel(part, [[lo, 0.34, zi], [lo, P.deck - 0.42, zi], [hi, P.deck - 0.42, zi], [hi, 0.34, zi]], SHADE, 0.45, [0, 0, s], 5);
+      if (!near) return;
+      for (const y of [0.42, 0.82, 1.22]) block(part, lo + 0.04, y - 0.05, za, hi - 0.04, y, zb, TOP, 0.55, 6);
+      wire(part, [[lo + 0.02, 0.36, zo], [lo + 0.02, P.deck - 0.42, zo]], null, 0.5, 8);
+      wire(part, [[hi - 0.02, 0.36, zo], [hi - 0.02, P.deck - 0.42, zo]], null, 0.5, 8);
+      wire(part, [[xin, P.deck + 1.0, zo], [xin, P.deck + 0.2, zo], [xin + d * 0.02, 0.5, zo + s * 0.02]], null, 0.55, 7);
+    });
+  }
+}
+/* Frame deck with walkway, side sill and lifting pads: one base slab. */
+function locoFrame(o, P) {
+  const b = o.upperBase;
+  block(b, -P.pilot, P.deck - 0.42, -P.half, P.pilot, P.deck, P.half, STEEL, 0.68);
+  for (const s of SIDES) {
+    const z = s * (P.half + 0.002), n = [0, 0, s];
+    wire(b, [[-P.pilot + 0.1, P.deck - 0.12, z], [P.pilot - 0.1, P.deck - 0.12, z]], n, 0.4, 9);
+    for (const x of [-P.tc, P.tc]) panel(b, [[x - 0.45, P.deck - 0.4, z], [x - 0.45, P.deck - 0.18, z], [x + 0.45, P.deck - 0.18, z], [x + 0.45, P.deck - 0.4, z]], SHADE, 0.55, n, 7);
+    wire(b, [[-P.pilot + 0.12, P.deck + 0.004, s * (P.half - 0.08)], [P.pilot - 0.12, P.deck + 0.004, s * (P.half - 0.08)]], UP, 0.3, 12);
+  }
+}
+/* Side walkway handrails from x0 to x1, posts about every 1.9 m. */
+function locoRails(sec, P, x0, x1, inner) {
+  for (const s of SIDES) {
+    const z = s * (P.half - 0.07), y = P.deck + 1.0, pts = [];
+    const n = Math.max(1, Math.round((x1 - x0) / 1.9));
+    for (let i = 0; i <= n; i++) pts.push([x0 + (x1 - x0) * i / n, y, z]);
+    sided(sec, s, (part, near) => {
+      handrail(part, pts, P.deck, 0.58, 6, near);
+      if (!near) return;
+      wire(part, [[x0, P.deck + 0.52, z], [x1, P.deck + 0.52, z]], null, 0.36, 10);
+      if (inner) wire(part, [[x0, P.deck + 0.004, s * inner], [x1, P.deck + 0.004, s * inner]], UP, 0.25, 12);
+    });
+  }
+}
+
+function buildRoadUnitTemplate() {
+  const P = { couple: 11.15, pilot: 10.72, deck: 1.72, half: 1.56, tc: 7.45, r: 0.533 };
+  const o = roadModel(0, 2.4);
+  o.upper = []; o.upperBase = [];
+  const D = P.deck, HW = 1.12;
+  /* running gear */
+  const axles = [-2.03, 0, 2.03];
+  for (const d of [-1, 1]) locoTruck(roadSection(o, d * P.tc), d * P.tc, axles, P.r, 5.2);
+  const tank = roadSection(o, 0);
+  prismX(tank.frame, [[-1.3, 1.3], [1.3, 1.3], [1.3, 0.84], [1.04, 0.5], [-1.04, 0.5], [-1.3, 0.84]], -4.55, 4.55, STEEL, 0.62);
+  for (const s of SIDES) {
+    const z = s * 1.302, n = [0, 0, s];
+    wire(tank.frame, [[-4.4, 1.08, z], [4.4, 1.08, z]], n, 0.32, 9);
+    for (const x of [-2.25, 0, 2.25]) wire(tank.frame, [[x, 0.86, z], [x, 1.28, z]], n, 0.3, 12);
+    panel(tank.frame, [[1.3, 0.98, z], [1.3, 1.18, z], [1.9, 1.18, z], [1.9, 0.98, z]], GLASS, 0.6, n, 12);   // fuel gauge
+  }
+  o.road.sort((a, b) => a.x - b.x);
+  locoFrame(o, P);
+
+  /* superstructure, rear to front */
+  const rearEnd = upperSection(o, -10.3), rad = upperSection(o, -8.2), hood = upperSection(o, -1.0);
+  const cab = upperSection(o, 5.8), nose = upperSection(o, 8.8), frontEnd = upperSection(o, 10.3);
+  // Flared radiator cab at the rear: angled cores and a roof fan.
+  const radProfile = [[-HW, D], [HW, D], [HW, 3.02], [1.5, 3.74], [1.5, 4.2], [1.26, 4.6], [-1.26, 4.6], [-1.5, 4.2], [-1.5, 3.74], [-HW, 3.02]];
+  prismX(rad.body, radProfile, -10.36, -6.05, STEEL, 0.66);
+  for (const s of SIDES) {
+    const n = [0, 0, s];
+    for (let y = 3.8; y < 4.18; y += 0.075) wire(rad.body, [[-10.2, y, s * 1.502], [-6.2, y, s * 1.502]], n, 0.3, 10);
+    for (let x = -10.05; x < -6.3; x += 0.62) wire(rad.body, [[x, 3.76, s * 1.502], [x, 4.18, s * 1.502]], n, 0.42, 8);
+    panel(rad.body, [[-10.2, 1.95, s * (HW + 0.002)], [-10.2, 2.88, s * (HW + 0.002)], [-6.2, 2.88, s * (HW + 0.002)], [-6.2, 1.95, s * (HW + 0.002)]], SHADE, 0.45, n, 7);
+  }
+  for (const fx of [-9.15, -7.25]) {
+    const fan = ring(16, 0.78, 0, fx).map(([x, z]) => [x, 4.605, z]);
+    wire(rad.body, [...fan, fan[0]], UP, 0.55, 6);
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 4 + 0.3;
+      wire(rad.body, [[fx - Math.cos(a) * 0.74, 4.606, -Math.sin(a) * 0.74], [fx + Math.cos(a) * 0.74, 4.606, Math.sin(a) * 0.74]], UP, 0.32, 12);
     }
   }
-  /* end cross members + couplers + brake wheel */
-  for (const ex of [-7.6, 7.6]) {
-    seg(veh, ex, 1.78, -1.3, ex, 1.78, 1.3);
-    seg(veh, ex, 0.62, -1.3, ex, 0.62, 1.3);
-    seg(det, ex, 1.05, 0, ex + (ex > 0 ? 0.75 : -0.75), 1.05, 0);
+  endPanel(rad.body, REAR, -10.37, 4.12, 4.36, -0.32, 0.32, GLASS, 0.7, 6);                       // rear headlight housing
+  // Long hood: engine-room doors, inertial filter grilles, stack and the grid box.
+  const hoodProfile = [[-HW, D], [HW, D], [HW, 3.98], [HW - 0.16, 4.18], [-HW + 0.16, 4.18], [-HW, 3.98]];
+  prismX(hood.body, hoodProfile, -6.05, 3.98, STEEL, 0.66, 0, 0, 0);
+  for (const s of SIDES) {
+    const z = s * (HW + 0.003), n = [0, 0, s];
+    for (let x = -5.7; x < 0.4; x += 1.02) {
+      wire(hood.body, [[x, D + 0.12, z], [x, 3.88, z]], n, 0.4, 7);
+      wire(hood.body, [[x + 0.42, 2.8, z], [x + 0.58, 2.8, z]], n, 0.6, 14);
+    }
+    panel(hood.body, [[0.7, 2.92, z], [0.7, 3.86, z], [3.6, 3.86, z], [3.6, 2.92, z]], GLASS, 0.6, n, 4);
+    for (let y = 3.0; y < 3.82; y += 0.09) wire(hood.body, [[0.76, y, z], [3.54, y, z]], n, 0.34, 11);
+    for (const x of [1.7, 2.65]) wire(hood.body, [[x, 2.92, z], [x, 3.86, z]], n, 0.5, 8);
   }
-  circleX(det, -7.68, 2.15, 0.8, 0.34, 8);
-  seg(det, -7.68, 1.78, 0.8, -7.68, 2.15, 0.8);
-  /* bogies + wheels with hubs */
-  for (const bc of [-6.3, 6.3]) {
-    for (const s of [-1.12, 1.12]) {
-      seg(det, bc - 1.15, 0.82, s, bc + 1.15, 0.82, s);
-      seg(det, bc - 1.15, 0.82, s, bc - 0.85, 0.4, s);
-      seg(det, bc + 1.15, 0.82, s, bc + 0.85, 0.4, s);
-      seg(det, bc - 0.85, 0.4, s, bc + 0.85, 0.4, s);
+  for (let x = -5.4; x < 3.6; x += 1.5) wire(hood.body, [[x, 4.183, -HW + 0.2], [x, 4.183, HW - 0.2]], UP, 0.3, 9);
+  block(hood.body, -3.88, 4.18, -0.34, -2.98, 4.46, 0.34, SHADE, 0.66, 0);                         // exhaust stack
+  wire(hood.body, [[-3.8, 4.462, 0], [-3.06, 4.462, 0]], UP, 0.5, 9);
+  block(hood.body, -0.15, 4.18, -0.92, 3.7, 4.38, 0.92, STEEL, 0.6, 0);                             // dynamic brake grids
+  for (let x = 0.05; x < 3.6; x += 0.22) wire(hood.body, [[x, 4.383, -0.82], [x, 4.383, 0.82]], UP, 0.3, 10);
+  locoRails(hood, P, -10.5, 3.86, HW + 0.08);
+  // Wide safety cab: rounded roof, sloped windshield, side sash, number boards.
+  coachwork(cab.body, [[3.98, D], [3.98, 4.42], [7.26, 4.42], [7.62, 3.26], [7.62, D]], 1.52);
+  prismX(cab.body, [[-1.4, 4.42], [1.4, 4.42], [1.05, 4.62], [-1.05, 4.62]], 4.08, 7.18, TOP, 0.6);
+  windshield(cab.body, 7.6, 3.32, 7.29, 4.34, 1.4, 1.34);
+  wire(cab.body, [[7.6, 3.3, 0], [7.29, 4.36, 0]], [0.96, 0.28, 0], 0.7, 5);
+  for (const s of SIDES) {
+    const z = s * 1.522;
+    flank(cab.body, z, [[4.4, 3.02], [4.4, 3.98], [5.58, 3.98], [5.58, 3.02]], GLASS, 0.74, 3);
+    flank(cab.body, z, [[5.72, 3.02], [5.72, 3.98], [6.98, 3.98], [7.18, 3.28], [7.18, 3.02]], GLASS, 0.74, 3);
+    wire(cab.body, [[5.0, 3.02, z], [5.0, 3.98, z]], [0, 0, s], 0.5, 9);
+    wire(cab.body, [[4.1, 2.25, z], [7.45, 2.25, z]], [0, 0, s], 0.28, 10);
+    endPanel(cab.body, REAR, 3.97, D + 0.1, 3.95, s * 1.17, s * 1.48, null, 0.45, 8);            // walkway door
+    endPanel(cab.body, FRONT, 7.3, 4.27, 4.41, s * 0.9, s * 1.38, '#2c3d58', 0.7, 6);            // number board
+  }
+  block(cab.body, 5.2, 4.62, -0.18, 5.9, 4.72, 0.18, SHADE, 0.55, 8);                               // horn base
+  for (const hz of [-0.12, 0, 0.12]) cylX(cab.body, 5.25, 5.75, 4.8, hz, 0.05, 6, STEEL, 0.5, 18, 0, 2);
+  // Wide nose with the crew door, headlights, and the front platform rails.
+  coachwork(nose.body, [[7.62, D], [7.62, 3.26, 1.5], [9.7, 2.98, 1.36], [10.03, 2.8, 1.16], [10.03, D, 1.16]], 1.5);
+  endPanel(nose.body, FRONT, 10.04, D + 0.12, 2.5, -0.38, 0.38, SHADE, 0.6, 5);
+  endPanel(nose.body, FRONT, 10.045, 2.52, 2.72, -0.42, 0.42, GLASS, 0.75, 4);
+  wire(nose.body, [[10.05, 1.95, 0.27], [10.05, 2.25, 0.27]], FRONT, 0.6, 14);
+  for (const s of SIDES) {
+    handrail(frontEnd.body, [[10.12, D + 1.0, s * 1.5], [10.6, D + 1.0, s * 1.5], [10.6, D + 1.0, s * 0.42]], D, 0.6, 6);
+    block(frontEnd.body, 10.52, D, s * 1.18 - 0.1, 10.7, D + 0.42, s * 1.18 + 0.1, SHADE, 0.6, 6);    // ditch light post
+    handrail(rearEnd.body, [[-10.58, D + 1.0, s * 1.5], [-10.58, D + 1.0, s * 0.42]], D, 0.6, 6);
+  }
+  locoEnd(frontEnd, 1, P, true);
+  locoEnd(rearEnd, -1, P, false);
+  o.upper.sort((a, b) => a.x - b.x);
+
+  o.wheels = o.road.flatMap(section => section.wheels);
+  o.stack = [-3.43, 4.46];
+  o.r = P.r;
+  o.lightsF = [[10.06, 2.62, -0.25, 'white', 0.32, 0.95, true], [10.06, 2.62, 0.25, 'white', 0.32, 0.95, true],
+    [10.62, D + 0.36, -1.18, 'white', 0.2, 0.55], [10.62, D + 0.36, 1.18, 'white', 0.2, 0.55]];
+  o.lightsR = [[-10.38, 4.24, 0, 'white', 0.22, 0.35]];
+  o.front = P.couple;
+  o.shadow(-P.pilot, -P.half, P.pilot, P.half);
+  return o.done();
+}
+
+function buildSwitcherTemplate() {
+  const P = { couple: 9.02, pilot: 8.62, deck: 1.68, half: 1.55, tc: 5.18, r: 0.508 };
+  const o = roadModel(0, 2.3);
+  o.upper = []; o.upperBase = [];
+  const D = P.deck, HW = 1.07;
+  for (const d of [-1, 1]) locoTruck(roadSection(o, d * P.tc), d * P.tc, [-1.37, 1.37], P.r, 3.7);
+  const tank = roadSection(o, 0);
+  prismX(tank.frame, [[-1.22, 1.26], [1.22, 1.26], [1.22, 0.86], [0.98, 0.56], [-0.98, 0.56], [-1.22, 0.86]], -2.95, 2.95, STEEL, 0.62);
+  for (const s of SIDES) {
+    wire(tank.frame, [[-2.8, 1.06, s * 1.222], [2.8, 1.06, s * 1.222]], [0, 0, s], 0.32, 9);
+  }
+  o.road.sort((a, b) => a.x - b.x);
+  locoFrame(o, P);
+
+  const rearEnd = upperSection(o, -8.3), rad = upperSection(o, -6.4), hood = upperSection(o, -0.9);
+  const cab = upperSection(o, 3.95), nose = upperSection(o, 6.6), frontEnd = upperSection(o, 8.3);
+  const hoodProfile = [[-HW, D], [HW, D], [HW, 3.82], [HW - 0.16, 4.02], [-HW + 0.16, 4.02], [-HW, 3.82]];
+  // Radiator end: upper side intake grilles and two roof fans.
+  prismX(rad.body, hoodProfile, -8.24, -4.58, STEEL, 0.66, 0, 0, 1);
+  for (const s of SIDES) {
+    const z = s * (HW + 0.003), n = [0, 0, s];
+    panel(rad.body, [[-8.0, 3.02, z], [-8.0, 3.78, z], [-4.8, 3.78, z], [-4.8, 3.02, z]], GLASS, 0.62, n, 4);
+    for (let y = 3.09; y < 3.75; y += 0.085) wire(rad.body, [[-7.95, y, z], [-4.85, y, z]], n, 0.32, 10);
+    wire(rad.body, [[-6.4, 3.02, z], [-6.4, 3.78, z]], n, 0.5, 8);
+  }
+  for (const fx of [-7.35, -5.55]) {
+    const fan = ring(16, 0.66, 0, fx).map(([x, z]) => [x, 4.025, z]);
+    wire(rad.body, [...fan, fan[0]], UP, 0.55, 6);
+    wire(rad.body, [[fx - 0.6, 4.026, 0], [fx + 0.6, 4.026, 0]], UP, 0.3, 12);
+    wire(rad.body, [[fx, 4.026, -0.6], [fx, 4.026, 0.6]], UP, 0.3, 12);
+  }
+  endPanel(rad.body, REAR, -8.25, 3.62, 3.86, -0.3, 0.3, GLASS, 0.7, 6);
+  prismX(hood.body, hoodProfile, -4.58, 2.9, STEEL, 0.66, 0, 0, 0);
+  for (const s of SIDES) {
+    const z = s * (HW + 0.003), n = [0, 0, s];
+    for (let x = -4.3; x < 2.5; x += 0.86) {
+      wire(hood.body, [[x, D + 0.12, z], [x, 3.72, z]], n, 0.4, 7);
+      wire(hood.body, [[x + 0.36, 2.7, z], [x + 0.5, 2.7, z]], n, 0.6, 14);
     }
   }
-  const wheels = [];
-  for (const bx of [-7.0, -5.6, 5.6, 7.0]) {
-    wheels.push({ x: bx, y: 0.55, z: -0.86, r: 0.5 }, { x: bx, y: 0.55, z: 0.86, r: 0.5 });
+  block(hood.body, -1.32, 4.02, -0.3, -0.72, 4.3, 0.3, SHADE, 0.66, 0);                            // exhaust stack
+  block(hood.body, 1.1, 4.02, -0.85, 2.85, 4.16, 0.85, STEEL, 0.55, 5);                            // inertial filter hatch
+  for (let x = -4.2; x < 2.6; x += 1.36) wire(hood.body, [[x, 4.023, -HW + 0.2], [x, 4.023, HW - 0.2]], UP, 0.3, 9);
+  locoRails(hood, P, -8.42, 2.84, HW + 0.08);
+  // Cab with a peaked roof, two-pane windshield over the low nose, side sash.
+  prismX(cab.body, [[-1.55, D], [1.55, D], [1.55, 4.3], [1.2, 4.5], [0, 4.6], [-1.2, 4.5], [-1.55, 4.3]], 2.9, 5.02, STEEL, 0.66);
+  for (const s of SIDES) {
+    const z = s * 1.552, n = [0, 0, s];
+    flank(cab.body, z, [[3.18, 3.1], [3.18, 3.95], [4.0, 3.95], [4.0, 3.1]], GLASS, 0.74, 3);
+    flank(cab.body, z, [[4.12, 3.1], [4.12, 3.95], [4.8, 3.95], [4.8, 3.1]], GLASS, 0.74, 3);
+    wire(cab.body, [[3.0, 2.2, z], [4.95, 2.2, z]], n, 0.28, 10);
+    endPanel(cab.body, FRONT, 5.025, 3.18, 4.06, s * 0.16, s * 1.36, GLASS, 0.78, 3);
+    endPanel(cab.body, REAR, 2.895, D + 0.1, 3.92, s * 1.14, s * 1.47, null, 0.45, 8);
+    endPanel(cab.body, FRONT, 5.03, 4.12, 4.28, s * 0.95, s * 1.4, '#2c3d58', 0.7, 6);
   }
-  for (const w of wheels) wheelPro(whl, w.x, w.y, w.z, w.r, 0.24);
-  o.wheels = wheels;
-  if (loaded) container(o, -6.1, 0.75, -1.28, 12.2, 2.6, 2.56, 2, 'veh', 'vehDim', 'std');
-  o.containerTintOnly = true;
-  o.shadow(-7.6, -1.3, 7.6, 1.3);
+  block(cab.body, 3.6, 4.6, -0.15, 4.2, 4.7, 0.15, SHADE, 0.55, 8);
+  // Low short hood with a rounded nose top and the dual headlight.
+  coachwork(nose.body, [[5.02, D], [5.02, 3.02], [7.62, 3.02], [8.02, 2.88], [8.18, 2.62], [8.18, D]], 1.05);
+  for (const s of SIDES) {
+    const z = s * 1.053, n = [0, 0, s];
+    for (const x of [5.9, 6.8]) wire(nose.body, [[x, D + 0.12, z], [x, 2.92, z]], n, 0.4, 8);
+    handrail(frontEnd.body, [[5.1, D + 1.0, s * 1.48], [8.48, D + 1.0, s * 1.48], [8.48, D + 1.0, s * 0.42]], D, 0.6, 6);
+    handrail(rearEnd.body, [[-8.48, D + 1.0, s * 1.48], [-8.48, D + 1.0, s * 0.42]], D, 0.6, 6);
+    block(frontEnd.body, 8.38, D, s * 1.2 - 0.1, 8.58, D + 0.38, s * 1.2 + 0.1, SHADE, 0.6, 6);
+  }
+  endPanel(nose.body, FRONT, 8.19, 2.32, 2.56, -0.3, 0.3, GLASS, 0.75, 4);
+  locoEnd(frontEnd, 1, P, true);
+  locoEnd(rearEnd, -1, P, false);
+  o.upper.sort((a, b) => a.x - b.x);
+
+  o.wheels = o.road.flatMap(section => section.wheels);
+  o.stack = [-1.02, 4.3];
+  o.r = P.r;
+  o.lightsF = [[8.21, 2.44, -0.15, 'white', 0.3, 0.9, true], [8.21, 2.44, 0.15, 'white', 0.3, 0.9, true],
+    [8.52, D + 0.33, -1.2, 'white', 0.18, 0.5], [8.52, D + 0.33, 1.2, 'white', 0.18, 0.5]];
+  o.lightsR = [[-8.27, 3.74, 0, 'white', 0.22, 0.35]];
+  o.front = P.couple;
+  o.shadow(-P.pilot, -P.half, P.pilot, P.half);
   return o.done();
 }
 
-function buildForkliftTemplate() {
-  const o = new Obj(0, 1, 0);
-  const det = o.L('vehDim'), whl = o.L('wheel');
-  /* body + counterweight */
-  o.box(-1.7, 0.35, -0.75, 0.8, 1.35, 0.75, 'veh');
-  o.box(-2.15, 0.45, -0.68, -1.7, 1.2, 0.68, 'veh');
-  seg(det, -2.15, 1.2, -0.68, -1.7, 1.35, -0.68);
-  seg(det, -2.15, 1.2, 0.68, -1.7, 1.35, 0.68);
-  /* seat + steering column */
-  o.box(-1.15, 1.35, -0.35, -0.45, 1.78, 0.35, 'vehDim');
-  seg(det, -0.25, 1.35, 0, -0.08, 1.72, 0);
-  /* overhead guard: posts + top frame + slats */
-  for (const gp of [[0.55, -0.62], [0.55, 0.62], [-1.05, -0.62], [-1.05, 0.62]]) {
-    seg(det, gp[0], 1.35, gp[1], gp[0], 2.5, gp[1]);
+/* Build a part once into both passes of a section: the copy in `back` is drawn
+   only while this side is the far one, the copy in `body` only while it is near. */
+function sided(section, s, build) {
+  let start = section.back.length; build(section.back, false); tagFrom(section.back, start, -s);
+  start = section.body.length; build(section.body, true); tagFrom(section.body, start, s);
+}
+const zr = (s, a, b) => s > 0 ? [a, b] : [-b, -a];   // ordered z span on side s
+
+/* A three-piece freight truck (two cast sideframes, a bolster on spring nests,
+   roller-bearing ends) under 38 in. wheels. Sideframes are outboard of the
+   wheels, so the far one is painted first and the near one last. */
+function freightTruck(section, tc, wb, r) {
+  const h = wb / 2;
+  railAxle(section, tc - h, r);
+  railAxle(section, tc + h, r);
+  const side = [[-1.12, 0.6], [-1.12, 0.77], [-0.92, 0.86], [0.92, 0.86], [1.12, 0.77], [1.12, 0.6],
+    [0.74, 0.6], [0.4, 0.21], [-0.4, 0.21], [-0.74, 0.6]].map(([x, y]) => [tc + x, y]);
+  for (const s of SIDES) {
+    sided(section, s, (part, near) => {
+      prismZ(part, side, ...zr(s, 0.95, 1.09), SHADE, 0.62, near ? 0 : 7);
+      if (!near) return;
+      const z = s * 1.093, n = [0, 0, s];
+      // Spring window: the bolster end above three coil nests.
+      panel(part, [[tc - 0.31, 0.33, z], [tc - 0.31, 0.74, z], [tc + 0.31, 0.74, z], [tc + 0.31, 0.33, z]], GLASS, 0.5, n, 6);
+      panel(part, [[tc - 0.27, 0.57, z], [tc - 0.27, 0.72, z], [tc + 0.27, 0.72, z], [tc + 0.27, 0.57, z]], STEEL, 0.55, n, 9);
+      for (const dx of [-0.18, 0, 0.18]) {
+        const coil = [];
+        for (let k = 0; k <= 6; k++) coil.push([tc + dx + (k % 2 ? 0.07 : -0.07), 0.35 + k * 0.035, z]);
+        wire(part, coil, n, 0.6, 14);
+      }
+      // Roller-bearing end caps on each journal.
+      for (const ax of [tc - h, tc + h]) {
+        panel(part, ring(8, 0.12, r, ax, Math.PI / 8).map(([x, y]) => [x, y, s * 1.12]), STEEL, 0.75, n, 5);
+        panel(part, ring(6, 0.055, r, ax).map(([x, y]) => [x, y, s * 1.125]), TOP, 0.6, n, 14);
+      }
+    });
   }
-  seg(det, 0.55, 2.5, -0.62, 0.55, 2.5, 0.62);
-  seg(det, -1.05, 2.5, -0.62, -1.05, 2.5, 0.62);
-  seg(det, 0.55, 2.5, -0.62, -1.05, 2.5, -0.62);
-  seg(det, 0.55, 2.5, 0.62, -1.05, 2.5, 0.62);
-  seg(det, 0.0, 2.5, -0.62, 0.0, 2.5, 0.62);
-  seg(det, -0.55, 2.5, -0.62, -0.55, 2.5, 0.62);
-  /* mast: outer uprights + inner rails + crossbars + tilt cylinders */
-  const veh = o.L('veh');
-  seg(veh, 0.92, 0.12, -0.55, 0.92, 3.2, -0.55);
-  seg(veh, 0.92, 0.12, 0.55, 0.92, 3.2, 0.55);
-  seg(det, 0.8, 0.12, -0.4, 0.8, 3.05, -0.4);
-  seg(det, 0.8, 0.12, 0.4, 0.8, 3.05, 0.4);
-  for (const my of [0.8, 1.6, 2.4, 3.2]) seg(det, 0.92, my, -0.55, 0.92, my, 0.55);
-  seg(det, -0.2, 0.6, -0.66, 0.85, 1.1, -0.55);
-  seg(det, -0.2, 0.6, 0.66, 0.85, 1.1, 0.55);
-  const wheels = [
-    { x: 0.45, y: 0.45, z: -0.72, r: 0.45 }, { x: 0.45, y: 0.45, z: 0.72, r: 0.45 },
-    { x: -1.45, y: 0.36, z: -0.6, r: 0.36 }, { x: -1.45, y: 0.36, z: 0.6, r: 0.36 }
-  ];
-  for (const w of wheels) wheelPro(whl, w.x, w.y, w.z, w.r);
-  o.wheels = wheels;
-  o.beacon = [-1.05, 2.62, 0];
-  o.shadow(-2.15, -0.75, 2.2, 0.75);
-  /* driver */
-  worker(o, -0.8, 0, 0, 'vehDim');
+  block(section.frame, tc - 0.2, 0.5, -0.95, tc + 0.2, 0.74, 0.95, SHADE, 0.45, 7);
+  for (const bx of [tc - h + 0.52, tc + h - 0.52]) block(section.frame, bx - 0.05, 0.36, -0.9, bx + 0.05, 0.46, 0.9, SHADE, 0.35, 16);
+}
+
+/* Intermodal container flatcar: a 40 ft single-stack car, 19.6 m over the
+   couplers (the length of Trinity's 40' stand-alone car, 64 ft 2 in). The deck
+   runs level from end to end 1.25 m above the rail (about 4 ft 1 in, a usual
+   flatcar deck height), carried on fish-belly side sills and a centre sill, and
+   the container stands on four corner pedestals just above it. The car was a
+   double-stack well car with its box 0.27 m above the rail, where the sills
+   hid the lower third of every load and the boxes read as sunk into the car. */
+const CAR = { pitch: 19.6, end: 9.3, coupler: 9.8, tc: 7.75, wb: 1.78, r: 0.47, span: 6.38, top: 1.25, floor: 1.33 };
+function buildFlatcarTemplate(loaded) {
+  const o = roadModel(0, 1.4);
+  const E = CAR.end, WL = CAR.span, TOPY = CAR.top;
+  const ends = [-1, 1].map(d => roadSection(o, d * CAR.tc));
+  const mid = roadSection(o, 0);
+  o.road.sort((a, b) => a.x - b.x);
+
+  /* --- between the trucks: fish-belly side sills under a level deck --- */
+  // Sill bottom: 1.02 m where it meets the end structures, 0.72 m mid-car.
+  const belly = [[WL, 1.02], [WL - 1.1, 0.8], [WL - 2.4, 0.72]];
+  const bottomAt = x => {
+    const ax = Math.abs(x);
+    if (ax >= WL) return 1.02;
+    for (let i = 0; i < belly.length - 1; i++) {
+      const [x0, y0] = belly[i], [x1, y1] = belly[i + 1];
+      if (ax <= x0 && ax >= x1) return y1 + (y0 - y1) * (ax - x1) / (x0 - x1);
+    }
+    return 0.72;
+  };
+  const sill = [[-WL, TOPY], [WL, TOPY], ...belly, ...belly.slice().reverse().map(([x, y]) => [-x, y])];
+  for (const s of SIDES) {
+    sided(mid, s, (part, near) => {
+      prismZ(part, sill, ...zr(s, 1.31, 1.56), STEEL, 0.64, 0, 0, 0.72);
+      if (!near) return;
+      const z = s * 1.563, n = [0, 0, s];
+      // Top flange and the bottom flange following the belly.
+      wire(part, [[-WL, TOPY - 0.07, z], [WL, TOPY - 0.07, z]], n, 0.5, 4);
+      wire(part, sill.slice(2).map(([x, y]) => [x, y + 0.05, z]).sort((p, q) => p[0] - q[0]), n, 0.5, 4);
+      // Vertical stiffeners: a lit edge and a shadowed edge on each.
+      for (let x = -WL + 0.62; x < WL - 0.4; x += 1.03) wire(part, [[x - 0.045, bottomAt(x) + 0.05, z], [x - 0.045, TOPY - 0.07, z]], n, 0.55, 4);
+      for (let x = -WL + 0.62; x < WL - 0.4; x += 1.03) wire(part, [[x + 0.045, bottomAt(x) + 0.05, z], [x + 0.045, TOPY - 0.07, z]], n, 0.3, 9);
+      // Load-limit stencil block and the light weight panel near the B end.
+      wire(part, [[-4.75, 0.87, z], [-4.75, 1.12, z], [-3.45, 1.12, z], [-3.45, 0.87, z], [-4.75, 0.87, z]], n, 0.24, 11);
+      for (const y of [0.94, 1.0, 1.06]) wire(part, [[-4.65, y, z], [-3.6 + (y > 1.03 ? -0.3 : 0), y, z]], n, 0.22, 16);
+    });
+  }
+  // Centre sill, cross-bearers and stringers make an open skeleton deck.
+  block(mid.frame, -WL, 0.8, -0.3, WL, TOPY - 0.03, 0.3, SHADE, 0.45, 8);
+  for (let x = -WL + 0.55; x < WL - 0.3; x += 1.34) {
+    panel(mid.frame, [[x - 0.09, TOPY, -1.31], [x + 0.09, TOPY, -1.31], [x + 0.09, TOPY, 1.31], [x - 0.09, TOPY, 1.31]], STEEL, 0.42, UP, 3);
+  }
+  for (const s of SIDES) {
+    const [za, zb] = zr(s, 0.84, 0.98);
+    panel(mid.frame, [[-WL, TOPY - 0.01, za], [WL, TOPY - 0.01, za], [WL, TOPY - 0.01, zb], [-WL, TOPY - 0.01, zb]], SHADE, 0.38, UP, 6);
+  }
+  // Corner pedestals with twist locks under the container's corner castings.
+  for (const s of SIDES) {
+    const [pa, pb] = zr(s, 1.04, 1.28);
+    for (const x of [-5.99, 5.99]) {
+      block(mid.frame, x - 0.15, TOPY - 0.02, pa, x + 0.15, CAR.floor, pb, STEEL, 0.55, 6);
+      if (!loaded) block(mid.frame, x - 0.05, CAR.floor, s * 1.16 - 0.04, x + 0.05, CAR.floor + 0.07, s * 1.16 + 0.04, SHADE, 0.6, 12);
+    }
+  }
+  if (loaded) {
+    const box = new Obj(0, CAR.floor + 1.3, 0);
+    container(box, -6.1, CAR.floor, -1.28, 12.2, 2.6, 2.56, 2, 'veh', 'vehDim', 'std');
+    mid.solid = box.done();
+  }
+
+  /* --- end structures over the trucks --- */
+  for (const sec of ends) {
+    const d = Math.sign(sec.x), x0 = d * WL, x1 = d * E, xs = [Math.min(x0, x1), Math.max(x0, x1)];
+    const face = d > 0 ? FRONT : REAR;
+    freightTruck(sec, sec.x, CAR.wb, CAR.r);
+    // Body bolster and draft sill carry the car on the truck centre plate.
+    block(sec.frame, sec.x - 0.26, 0.78, -1.3, sec.x + 0.26, 1.02, 1.3, SHADE, 0.45, 12);
+    block(sec.frame, xs[0], 0.8, -0.3, xs[1], 1.02, 0.3, SHADE, 0.45, 12);
+    for (const s of SIDES) {
+      sided(sec, s, (part, near) => {
+        prismZ(part, [[xs[0], 1.02], [xs[0], TOPY], [xs[1], TOPY], [xs[1], 1.02]], ...zr(s, 1.31, 1.56), STEEL, 0.64);
+        if (!near) return;
+        // Sill step and vertical grab at the outer corner.
+        const cx = x1 - d * 0.32, z = s * 1.5;
+        wire(part, [[cx - 0.2, 1.02, z], [cx - 0.2, 0.52, z], [cx + 0.18, 0.52, z], [cx + 0.18, 1.02, z]], null, 0.62, 6);
+        wire(part, [[x1 - d * 0.55, 1.05, s * 1.59], [x1 - d * 0.55, 1.22, s * 1.59]], null, 0.55, 10);
+      });
+    }
+    const b = sec.body;
+    // Deck plate with tread lines, end sill, coupler and cut lever.
+    panel(b, [[xs[0], TOPY, -1.31], [xs[1], TOPY, -1.31], [xs[1], TOPY, 1.31], [xs[0], TOPY, 1.31]], TOP, 0.55, UP);
+    for (let x = xs[0] + 0.3; x < xs[1] - 0.15; x += 0.3) wire(b, [[x, TOPY + 0.002, -1.2], [x, TOPY + 0.002, 1.2]], UP, 0.2, 16);
+    endPanel(b, face, x1, 0.8, TOPY, -1.58, 1.58, STEEL, 0.62);
+    endPanel(b, face, x1 + d * 0.01, 1.02, 1.14, -1.4, -0.95, '#7d5d45', 0.5, 9);   // reflective end markings
+    endPanel(b, face, x1 + d * 0.01, 1.02, 1.14, 0.95, 1.4, '#7d5d45', 0.5, 9);
+    block(b, Math.min(x1, x1 + d * 0.34), 0.8, -0.11, Math.max(x1, x1 + d * 0.34), 0.95, 0.11, SHADE, 0.6, 10);
+    block(b, Math.min(x1 + d * 0.32, x1 + d * 0.5), 0.72, -0.19, Math.max(x1 + d * 0.32, x1 + d * 0.5), 1.02, 0.15, STEEL, 0.68, 7);
+    wire(b, [[x1 + d * 0.06, 1.12, -1.42], [x1 + d * 0.06, 1.12, 0.05], [x1 + d * 0.16, 1.02, 0.1]], face, 0.6, 9);
+    wire(b, [[x1 + d * 0.05, 0.78, 0.35], [x1 + d * 0.22, 0.6, 0.42], [x1 + d * 0.32, 0.66, 0.5]], face, 0.5, 14);   // air hose
+    // Crossover handrail along the end of the platform.
+    handrail(b, [[x1 - d * 0.12, TOPY + 0.98, -1.42], [x1 - d * 0.12, TOPY + 0.98, -0.55]], TOPY, 0.5, 8);
+    handrail(b, [[x1 - d * 0.12, TOPY + 0.98, 0.55], [x1 - d * 0.12, TOPY + 0.98, 1.42]], TOPY, 0.5, 8);
+    if (d < 0) {
+      // Hand brake on the B end: housing, chain and a vertical wheel.
+      const hx = x1 - 0.06;
+      const hy = TOPY + 0.7;
+      block(b, hx - 0.14, TOPY + 0.1, 0.32, hx, TOPY + 0.46, 0.74, SHADE, 0.6, 7);
+      const wheel = ring(14, 0.27, hy, 0.53).map(([z, y]) => [hx - 0.1, y, z]);
+      wire(b, [...wheel, wheel[0]], null, 0.75, 6);
+      for (let k = 0; k < 3; k++) {
+        const a = k * 2 * Math.PI / 3 + 0.4;
+        wire(b, [[hx - 0.1, hy, 0.53], [hx - 0.1, hy + Math.sin(a) * 0.26, 0.53 + Math.cos(a) * 0.26]], null, 0.5, 12);
+      }
+    }
+  }
+  o.wheels = o.road.flatMap(section => section.wheels);
+  o.shadow(-E, -1.58, E, 1.58);
   return o.done();
 }
 
-/* fork carriage (translated to mast height per frame): backrest + fork blades */
-const TPL_CARR = (() => {
-  const o = new Obj(1, 0.5, 0);
-  const carr = o.L('veh');
-  rectX(carr, 0.88, -0.55, 0.12, 0.55, 1.18);
-  seg(carr, 0.88, 0.12, -0.18, 0.88, 1.18, -0.18);
-  seg(carr, 0.88, 0.12, 0.18, 0.88, 1.18, 0.18);
-  for (const fz of [-0.4, 0.4]) {
-    seg(carr, 0.88, 0.55, fz, 1.0, 0.1, fz);
-    seg(carr, 1.0, 0.1, fz, 2.18, 0.1, fz);
+/* Palletised load: a 1200 x 1000 pallet with fork pockets under a
+   stretch-wrapped stack of cartons, 1.3 m overall so loads stack level. */
+function palletLoad(o, cx, y0) {
+  const p = o.box(cx - 0.6, y0, -0.5, cx + 0.6, y0 + 0.145, 0.5, 'veh', 'std');
+  o.boxes[p].solid = true;
+  for (const k of ['-x', '+x']) {
+    const x = cx + (k === '-x' ? -0.601 : 0.601), a = o.F(p, k, 'vehDim');
+    for (const [z0, z1] of [[-0.4, -0.12], [0.12, 0.4]]) rectX(a, x, z0, y0 + 0.024, z1, y0 + 0.118);
   }
-  return o.done();
-})();
-
-/* palletised crate load with strapping cross, riding on the forks */
-const TPL_LOAD = (() => {
-  const o = new Obj(1.6, 0.7, 0);
-  const a = o.L('veh');
-  seg(a, 1.02, 0.18, -0.55, 2.14, 0.18, -0.55);
-  seg(a, 1.02, 0.18, 0.55, 2.14, 0.18, 0.55);
-  const b = o.box(1.05, 0.26, -0.52, 2.11, 1.3, 0.52, 'veh');
-  const st = o.F(b, '-z', 'vehDim');
-  seg(st, 1.05, 0.26, -0.52, 2.11, 1.3, -0.52);
-  seg(st, 1.05, 1.3, -0.52, 2.11, 0.26, -0.52);
-  return o.done();
-})();
-
-/* yard truck with skeletal container chassis — origin at the container centre, facing +X */
-function buildYardTruckTemplate() {
-  const o = new Obj(2, 1.5, 0);
-  const veh = o.L('veh'), det = o.L('vehDim'), whl = o.L('wheel');
-  /* skeletal chassis: spine rails + cross members + gooseneck */
-  for (const s of [-0.55, 0.55]) {
-    seg(veh, -6.6, 1.15, s, 6.6, 1.15, s);
-    seg(det, -6.6, 0.95, s, 6.6, 0.95, s);
-    seg(veh, 6.6, 1.15, s, 7.4, 1.32, s);
+  for (const k of ['-z', '+z']) {
+    const z = k === '-z' ? -0.501 : 0.501, a = o.F(p, k, 'vehDim');
+    for (const dx of [-0.42, 0, 0.42]) rectZ(a, z, cx + dx - 0.07, y0 + 0.024, cx + dx + 0.07, y0 + 0.118);
   }
-  for (const cx of [-6.3, -3.2, 0, 3.2, 6.3]) seg(det, cx, 1.15, -0.55, cx, 1.15, 0.55);
-  for (const px of [-6.1, 6.1]) {                              // twist-lock posts
-    seg(det, px, 1.15, -0.6, px, 1.34, -0.6);
-    seg(det, px, 1.15, 0.6, px, 1.34, 0.6);
+  const b = o.box(cx - 0.57, y0 + 0.145, -0.48, cx + 0.57, y0 + 1.3, 0.48, 'veh', 'std');
+  o.boxes[b].solid = true;
+  for (const k of ['-x', '+x', '-z', '+z']) {
+    const a = o.F(b, k, 'vehDim'), sx = k[0] === '-' ? -1 : 1;
+    for (let y = y0 + 0.375; y < y0 + 1.28; y += 0.23) {
+      if (k[1] === 'x') seg(a, cx + sx * 0.571, y, -0.48, cx + sx * 0.571, y, 0.48);
+      else seg(a, cx - 0.57, y, sx * 0.481, cx + 0.57, y, sx * 0.481);
+    }
+    if (k[1] === 'x') seg(a, cx + sx * 0.571, y0 + 0.145, 0, cx + sx * 0.571, y0 + 1.3, 0);
+    else for (const dx of [-0.19, 0.19]) seg(a, cx + dx, y0 + 0.145, sx * 0.481, cx + dx, y0 + 1.3, sx * 0.481);
   }
-  o.box(-6.0, 0.5, -1.0, -3.9, 0.95, 1.0, 'vehDim');            // rear bogie frame
-  seg(det, -6.55, 0.55, -0.9, -6.55, 1.15, -0.9);              // underrun
-  seg(det, -6.55, 0.55, 0.9, -6.55, 1.15, 0.9);
-  /* cab-over tractor */
-  const cab = o.box(9.3, 0.95, -1.2, 11.5, 3.3, 1.2, 'veh');
-  rectX(o.F(cab, '+x', 'vehDim'), 11.51, -0.95, 1.85, 0.95, 3.0);   // windshield
-  rectZ(o.F(cab, '+z', 'vehDim'), 1.21, 9.7, 1.9, 10.9, 2.75);      // side windows
-  rectZ(o.F(cab, '-z', 'vehDim'), -1.21, 9.7, 1.9, 10.9, 2.75);
-  seg(det, 9.3, 3.3, -0.9, 9.3, 4.05, -0.9);                   // exhaust
-  o.box(7.2, 0.85, -1.0, 11.6, 1.12, 1.0, 'vehDim');            // tractor frame
-  o.box(7.5, 1.12, -0.8, 9.0, 1.34, 0.8, 'vehDim');             // fifth wheel
-  seg(veh, 11.65, 0.7, -1.1, 11.65, 0.7, 1.1);                 // bumper
-  const wheels = [
-    { x: 10.7, y: 0.55, z: -1.05, r: 0.55 }, { x: 10.7, y: 0.55, z: 1.05, r: 0.55 },
-    { x: 8.2, y: 0.55, z: -1.05, r: 0.55 }, { x: 8.2, y: 0.55, z: 1.05, r: 0.55 },
-    { x: -4.4, y: 0.5, z: -1.05, r: 0.5 }, { x: -4.4, y: 0.5, z: 1.05, r: 0.5 },
-    { x: -5.6, y: 0.5, z: -1.05, r: 0.5 }, { x: -5.6, y: 0.5, z: 1.05, r: 0.5 }
-  ];
-  for (const w of wheels) wheelPro(whl, w.x, w.y, w.z, w.r);
-  o.wheels = wheels;
-  o.lightsF = [[11.7, 1.05, -0.85], [11.7, 1.05, 0.85]];
-  o.lightsR = [[-6.6, 1.1, -0.6], [-6.6, 1.1, 0.6]];
-  o.beacon = [10.4, 3.42, 0];
-  o.shadow(-6.6, -1.1, 11.7, 1.1);
-  return o.done();
+  const top = o.F(b, '+y', 'vehDim');
+  seg(top, cx - 0.57, y0 + 1.301, 0, cx + 0.57, y0 + 1.301, 0);
+  seg(top, cx, y0 + 1.301, -0.48, cx, y0 + 1.301, 0.48);
 }
 
-/* crew-cab pickup, parked — facing +X */
-function buildPickupTemplate() {
-  const o = new Obj(0, 0.9, 0);
-  const det = o.L('dim'), whl = o.L('wheel');
-  o.box(1.15, 0.55, -0.95, 2.75, 1.15, 0.95, 'struct');                        // hood
-  const cab = o.box(-0.55, 0.55, -1.0, 1.15, 1.85, 1.0, 'struct');             // cab
-  rectX(o.F(cab, '+x', 'dim'), 1.151, -0.85, 1.2, 0.85, 1.72);                 // windshield
-  rectZ(o.F(cab, '-z', 'dim'), -1.001, -0.4, 1.2, 1.0, 1.7);                   // side glass
-  rectZ(o.F(cab, '+z', 'dim'), 1.001, -0.4, 1.2, 1.0, 1.7);
-  seg(o.F(cab, '-z', 'dim'), 0.3, 0.6, -1.001, 0.3, 1.75, -1.001);             // door seam
-  seg(o.F(cab, '+z', 'dim'), 0.3, 0.6, 1.001, 0.3, 1.75, 1.001);
-  o.box(-2.7, 0.55, -0.98, -0.55, 1.3, 0.98, 'struct');                        // bed
-  seg(det, 2.82, 0.45, -0.95, 2.82, 0.45, 0.95);                               // bumpers
-  seg(det, -2.75, 0.45, -0.9, -2.75, 0.45, 0.9);
-  seg(det, 2.55, 1.15, -0.95, 2.75, 1.15, -0.95);                              // headlamp nubs
-  seg(det, 2.55, 1.15, 0.95, 2.75, 1.15, 0.95);
-  const wheels = [
-    { x: 1.85, y: 0.38, z: -0.95, r: 0.38 }, { x: 1.85, y: 0.38, z: 0.95, r: 0.38 },
-    { x: -1.85, y: 0.38, z: -0.95, r: 0.38 }, { x: -1.85, y: 0.38, z: 0.95, r: 0.38 }
-  ];
-  for (const w of wheels) wheelPro(whl, w.x, w.y, w.z, w.r);
-  o.shadow(-2.75, -1.0, 2.82, 1.0);
-  return o.done();
+/* Counterbalance lift truck, about 2.5 t: drive wheels under the mast, steer
+   wheels under the counterweight, LPG cylinder on the counterweight, a seated
+   operator under the overhead guard, and a two-stage mast. The inner channels
+   and the carriage are sections lifted at draw time (aux = carriage height). */
+function buildForkliftTemplate(carrying) {
+  const o = roadModel(0, 1.0);
+  const body = roadSection(o, -0.45);
+  body.wheelRadius = 0.45;
+  axle(o, body, 0.42, 0.33, 0.56);
+  axle(o, body, -1.18, 0.27, 0.47);
+  const c = body.body;
+  const front = [], rear = [];
+  for (let k = 0; k <= 6; k++) { const t = (62 + k * 118 / 6) * Math.PI / 180; front.push([0.42 + 0.385 * Math.cos(t), 0.33 + 0.385 * Math.sin(t)]); }
+  for (let k = 0; k <= 6; k++) { const t = k * Math.PI / 6; rear.push([-1.18 + 0.33 * Math.cos(t), 0.27 + 0.33 * Math.sin(t)]); }
+  coachwork(c, [[-1.74, 0.34], [-1.78, 0.98], [-1.64, 1.22], [-1.1, 1.26], [-1.0, 1.08], [-0.25, 1.08], [-0.2, 0.74],
+    [0.18, 0.74], [0.26, 1.2], [0.58, 1.14], ...front, [-0.86, 0.32], ...rear], 0.52);
+  for (const s of SIDES) {
+    const z = s * 0.522, n = [0, 0, s];
+    wire(c, [[-1.7, 0.6, z], [-1.06, 0.62, z]], n, 0.35, 9);                                      // counterweight casting line
+    wire(c, [[-0.98, 0.78, z], [-0.98, 1.06, z], [-0.3, 1.06, z]], n, 0.35, 10);                   // hood seam
+  }
+  // Counterweight face: tow pin, tail lamps.
+  endPanel(c, REAR, -1.79, 0.55, 0.72, -0.12, 0.12, SHADE, 0.6, 9);
+  for (const s of SIDES) endPanel(c, REAR, -1.785, 0.98, 1.08, s * 0.3, s * 0.42, TAIL, 0.55, 8);
+  // Seat on the hood, LPG cylinder behind it.
+  block(c, -0.82, 1.08, -0.24, -0.36, 1.2, 0.24, SHADE, 0.6);
+  prismZ(c, [[-0.86, 1.18], [-0.95, 1.66], [-0.83, 1.68], [-0.74, 1.2]], -0.24, 0.24, SHADE, 0.6);
+  prismZ(c, ring(12, 0.17, 1.47, -1.38), -0.38, 0.38, STEEL, 0.55);
+  wire(c, [[-1.38, 1.3, -0.2], [-1.38, 1.64, -0.2]], null, 0.5, 10);
+  block(c, -1.44, 1.47, 0.38, -1.32, 1.58, 0.46, SHADE, 0.55, 12);                              // valve
+  // Steering column and wheel tilted toward the seat.
+  wire(c, [[0.3, 1.18, 0], [0.13, 1.46, 0]], null, 0.6, 8);
+  const sw = [];
+  for (let k = 0; k <= 16; k++) { const t = k * Math.PI / 8; sw.push([0.1 + 0.16 * Math.sin(t) * 0.82, 1.5 + 0.16 * Math.sin(t) * 0.57, 0.16 * Math.cos(t)]); }
+  wire(c, sw, null, 0.75, 7);
+  // Operator: hard hat, vest, hands on the wheel.
+  block(c, -0.72, 1.2, -0.19, -0.5, 1.74, 0.19, SHADE, 0.6, 5);
+  for (const s of SIDES) wire(c, [[-0.5, 1.42, s * 0.19], [-0.5, 1.42, s * 0.05], [-0.72, 1.42, s * 0.05]], null, 0.8, 10, MARKER);
+  cylY(c, -0.6, 0, 1.76, 1.94, 0.1, 8, SHADE, 0.55, 7, false);
+  cylY(c, -0.6, 0, 1.94, 2.02, 0.135, 8, '#a8893f', 0.65, 7);
+  for (const s of SIDES) {
+    wire(c, [[-0.56, 1.7, s * 0.2], [-0.25, 1.48, s * 0.2], [0.06, 1.52, s * 0.14]], null, 0.6, 8);
+    wire(c, [[-0.5, 1.24, s * 0.1], [-0.12, 1.3, s * 0.12], [0.0, 0.76, s * 0.12]], null, 0.5, 8);
+  }
+  // Overhead guard: raked front posts, rear posts, slatted canopy.
+  for (const s of SIDES) {
+    for (const dz of [0, 0.05]) wire(c, [[0.52, 1.16, s * (0.46 - dz)], [0.3, 2.12, s * (0.46 - dz)]], null, 0.7, dz ? 9 : 0);
+    for (const dz of [0, 0.05]) wire(c, [[-1.08, 1.26, s * (0.48 - dz)], [-1.08, 2.12, s * (0.48 - dz)]], null, 0.7, dz ? 9 : 0);
+  }
+  wire(c, [[-1.12, 2.12, -0.5], [0.34, 2.12, -0.5], [0.34, 2.12, 0.5], [-1.12, 2.12, 0.5], [-1.12, 2.12, -0.5]], null, 0.75, 0);
+  wire(c, [[-1.12, 2.08, -0.5], [0.34, 2.08, -0.5], [0.34, 2.08, 0.5], [-1.12, 2.08, 0.5], [-1.12, 2.08, -0.5]], null, 0.4, 10);
+  for (let x = -0.9; x < 0.3; x += 0.24) wire(c, [[x, 2.12, -0.5], [x, 2.12, 0.5]], null, 0.45, 6);
+  block(c, -1.06, 2.12, -0.08, -0.9, 2.24, 0.08, MARKER, 0.45, 6);                              // beacon
+
+  /* mast: outer channels, crossheads, tilt and lift cylinders */
+  const mast = roadSection(o, 0.8), m = mast.body;
+  for (const s of SIDES) {
+    block(m, 0.74, 0.12, s * 0.33 - 0.04, 0.86, 2.18, s * 0.33 + 0.04, STEEL, 0.66);
+    for (const dz of [0, 0.04]) wire(mast.frame, [[0.48, 0.96, s * (0.42 - dz)], [0.74, 1.08, s * (0.42 - dz)]], null, 0.6, 7);
+    for (const dz of [-0.03, 0.03]) wire(mast.frame, [[0.68, 0.22, s * 0.2 + dz], [0.68, 1.9, s * 0.2 + dz]], null, 0.5, 8);
+  }
+  block(m, 0.74, 2.1, -0.37, 0.86, 2.18, 0.37, STEEL, 0.66);
+  block(m, 0.74, 0.52, -0.37, 0.86, 0.6, 0.37, SHADE, 0.55, 6);
+
+  /* inner channels: rise half the carriage travel above free lift */
+  const inner = roadSection(o, 0.9);
+  inner.lift = h => Math.max(0, h - 0.3) * 0.5;
+  for (const s of SIDES) block(inner.body, 0.86, 0.2, s * 0.27 - 0.035, 0.95, 2.3, s * 0.27 + 0.035, STEEL, 0.6);
+  block(inner.body, 0.86, 2.22, -0.3, 0.95, 2.3, 0.3, STEEL, 0.6);
+
+  /* carriage with the load backrest, then the forks (and load) ahead of it */
+  const carriage = roadSection(o, 1.0), k = carriage.body;
+  carriage.lift = h => h;
+  block(k, 0.95, -0.06, -0.54, 1.03, 0.08, 0.54, STEEL, 0.66);
+  block(k, 0.95, 0.38, -0.54, 1.03, 0.5, 0.54, STEEL, 0.66);
+  const grid = [[1.0, 0.5, -0.54], [1.0, 1.32, -0.54], [1.0, 1.32, 0.54], [1.0, 0.5, 0.54]];
+  wire(k, [...grid, grid[0]], null, 0.7, 0);
+  for (let z = -0.36; z < 0.4; z += 0.18) wire(k, [[1.0, 0.5, z], [1.0, 1.32, z]], null, 0.5, 6);
+  wire(k, [[1.0, 0.91, -0.54], [1.0, 0.91, 0.54]], null, 0.5, 6);
+  for (const s of SIDES) block(k, 1.03, -0.05, s * 0.3 - 0.05, 1.08, 0.5, s * 0.3 + 0.05, SHADE, 0.66);
+  const forks = roadSection(o, 1.6);
+  forks.lift = h => h;
+  for (const s of SIDES) {
+    block(forks.frame, 1.08, -0.05, s * 0.3 - 0.05, 2.12, -0.005, s * 0.3 + 0.05, STEEL, 0.7);
+    panel(forks.frame, [[2.12, -0.005, s * 0.3 - 0.05], [2.22, -0.03, s * 0.3 - 0.04], [2.22, -0.03, s * 0.3 + 0.04], [2.12, -0.005, s * 0.3 + 0.05]], TOP, 0.7, UP);
+  }
+  if (carrying) {
+    const load = new Obj(1.58, 0.6, 0);
+    palletLoad(load, 1.58, -0.08);
+    forks.solid = load.done();
+  }
+  o.road.sort((a, b) => a.x - b.x);
+  o.beacon = [-0.98, 2.24, 0];
+  o.shadow(-1.78, -0.56, 0.9, 0.56);
+  o.done();
+  o.bounds.max[1] += 3.2;                       // the carriage and load rise with the mast
+  o.radius += 3.2;
+  return o;
 }
 
 const TPL = {
   pickup: buildPickupTemplate(),
+  servicePickup: buildPickupTemplate(true),
+  parkedTrailer: buildParkedTrailer(),
   truck: buildTruckTemplate('box'),
   truckChassis: buildTruckTemplate('chassis'),
-  loco: buildLocoTemplate(),
-  carLoaded: buildWellcarTemplate(true),
-  carEmpty: buildWellcarTemplate(false),
-  forklift: buildForkliftTemplate(),
-  yard: buildYardTruckTemplate()
+  loco: buildRoadUnitTemplate(),
+  switcher: buildSwitcherTemplate(),
+  carLoaded: buildFlatcarTemplate(true),
+  carEmpty: buildFlatcarTemplate(false),
+  forklift: buildForkliftTemplate(false),
+  forkliftLoaded: buildForkliftTemplate(true),
+  yard: buildYardTruckTemplate(false),
+  yardLoaded: buildYardTruckTemplate(true)
 };
 
-TPL.loco.wheelRadius = 0.62;
-TPL.carLoaded.wheelRadius = TPL.carEmpty.wheelRadius = 0.5;
-TPL.forklift.wheelRadius = 0.45;
 
 /* container carried by crane / sitting loose — local, centered, y0 = 0 */
 const TPL_BOX = (() => {
@@ -1952,17 +2993,11 @@ const TPL_BOX = (() => {
   return o.done();
 })();
 
-/* loose palletised crate matching the forklift load — centered, y0 at pallet base */
+/* loose palletised load matching the forklift's — centred, y0 at the pallet base */
 const TPL_CRATE = (() => {
-  const o = new Obj(0, 0.7, 0);
-  const a = o.L('veh');
-  seg(a, -0.56, 0.18, -0.55, 0.56, 0.18, -0.55);
-  seg(a, -0.56, 0.18, 0.55, 0.56, 0.18, 0.55);
-  const b = o.box(-0.53, 0.26, -0.52, 0.53, 1.3, 0.52, 'veh');
-  const st = o.F(b, '-z', 'vehDim');
-  seg(st, -0.53, 0.26, -0.52, 0.53, 1.3, -0.52);
-  seg(st, -0.53, 1.3, -0.52, 0.53, 0.26, -0.52);
-  o.shadow(-0.56, -0.55, 0.56, 0.55);
+  const o = new Obj(0, 0.65, 0);
+  palletLoad(o, 0, 0);
+  o.shadow(-0.6, -0.5, 0.6, 0.5);
   return o.done();
 })();
 
@@ -1997,7 +3032,7 @@ const TPL_SPREADER = (() => {
 
 const frame = [];
 let frameN = 0;
-function push(o, px, py, pz, yaw, roll, wr, f, redT, dBias) {
+function push(o, px, py, pz, yaw, roll, wr, f, redT, dBias, aux) {
   let e = frame[frameN];
   if (!e) e = frame[frameN] = {};
   frameN++;
@@ -2023,7 +3058,7 @@ function push(o, px, py, pz, yaw, roll, wr, f, redT, dBias) {
   e.yaw = yaw || 0; e.roll = roll || 0;
   e.wr = (wr === undefined) ? null : wr;
   const d = dist(wx, wy, wz);
-  e.f = o.selfLit ? f : f * solidLight(wx, wz, d); e.redT = redT || 0;
+  e.f = o.selfLit ? f : f * solidLight(wx, wz, d); e.redT = redT || 0; e.aux = aux || 0;
   e.d = d + (dBias || 0);
   updateFrameBounds(e);
 }
@@ -2104,7 +3139,7 @@ function sortFrame(list) {
 }
 
 const SHADOW = (() => {
-  const c = document.createElement('canvas');
+  const c = host.makeCanvas();
   c.width = c.height = 128;
   const g = c.getContext('2d');
   const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -2148,13 +3183,13 @@ function drawShadows(list) {
 }
 
 function drawFrame(list) {
-  for (const e of list) drawObj(e.o, e.px, e.py, e.pz, e.yaw, e.roll, e.wr, e.f, e.redT);
+  for (const e of list) drawObj(e.o, e.px, e.py, e.pz, e.yaw, e.roll, e.wr, e.f, e.redT, e.aux);
 }
 
 /* ---------------------------------------------------------------- glow sprites & lighting */
 
 function makeGlow(core, mid) {
-  const c = document.createElement('canvas');
+  const c = host.makeCanvas();
   c.width = c.height = 64;
   const g = c.getContext('2d');
   const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -2179,7 +3214,7 @@ const CONE_RGB = { cool: '160,190,255', warm: '255,176,102' };
 /* anamorphic streak sprite: a thin horizontal flare with a hot core, blue the way the
    lens artefact is; drawn under the brightest lamp glows */
 function makeStreak(edge, mid, inner, core) {
-  const c = document.createElement('canvas');
+  const c = host.makeCanvas();
   c.width = 256; c.height = 16;
   const g = c.getContext('2d');
   const gx = g.createLinearGradient(0, 0, 256, 0);
@@ -2213,6 +3248,31 @@ function queueGlow(x, y, z, r, kind, intensity, noReflect, streak) {
   frameGlows.push({ x, y, z, r, kind, i: intensity, noReflect: !!noReflect, streak: !!streak });
 }
 
+/* Cold open (first visit of a session, see index.html): the yard's lights come on one
+   by one, near masts first and on down the corridor, the crane floods last. Sodium
+   lamps strike, flicker and warm up slowly; LEDs blink twice and hold. Any input, or
+   the page dropping the cold-open class, brings every light up at once. */
+const COLD_AT = !REDUCED && host.cold ? host.coldAt : 0;
+let coldOn = !REDUCED && !!host.cold, coldS = 99;
+function coldTick() {
+  if (!coldOn) return;
+  coldS = (performance.now() - COLD_AT) / 1000;
+  if (coldS > 3.4 || host.coldDone()) { coldOn = false; coldS = 99; }
+}
+function power(L) {
+  if (!coldOn) return 1;
+  const jitter = ((L.x * 7.31 + L.z * 3.17) % 1 + 1) % 1;
+  const at = L.flood ? 1.52 + jitter * .08 : .42 + Math.min(1, Math.max(0, (L.x + 50) / 320)) * .78 + jitter * .14;
+  const s = coldS - at;
+  if (s <= 0) return 0;
+  if (L.warm || L.kind === 'sodium') {
+    if (s < .26) return Math.sin(s * 95 + jitter * 4) > .15 ? .42 : .04;
+    return Math.min(1, .3 + (s - .26) * .85);
+  }
+  if (s < .13) return s < .035 || (s > .075 && s < .105) ? 1 : .08;
+  return 1;
+}
+
 const frameBeams = [];
 function queueBeam(x, z, dir, len, i) {
   frameBeams.push({ x, z, dir, len, i });
@@ -2222,6 +3282,8 @@ function queueBeam(x, z, dir, len, i) {
 function drawLighting() {
   ctx.globalCompositeOperation = 'lighter';
   for (const p of lightPools) {
+    const pw = power(p);
+    if (!pw) continue;
     const c = projPoint(p.x, 0.02, p.z);
     if (!c) continue;
     const rx = Math.min(190, focal * p.r * (p.gain ? 1.25 : 1) / c[2]);
@@ -2231,8 +3293,8 @@ function drawLighting() {
     ctx.scale(1, 0.34);
     const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
     const rgb = POOL_RGB[p.warm ? 'warm' : 'cool'];
-    g.addColorStop(0, `rgba(${rgb},${Math.min(0.32, (p.warm ? 0.13 : 0.10) * p.i * (p.gain || 1))})`);
-    g.addColorStop(0.45, `rgba(${rgb},${Math.min(0.14, (p.warm ? 0.05 : 0.04) * p.i * (p.gain || 1))})`);
+    g.addColorStop(0, `rgba(${rgb},${Math.min(0.32, (p.warm ? 0.13 : 0.10) * p.i * pw * (p.gain || 1))})`);
+    g.addColorStop(0.45, `rgba(${rgb},${Math.min(0.14, (p.warm ? 0.05 : 0.04) * p.i * pw * (p.gain || 1))})`);
     g.addColorStop(1, `rgba(${rgb},0)`);
     ctx.fillStyle = g;
     ctx.globalAlpha = 1;
@@ -2258,17 +3320,30 @@ function drawLighting() {
     ctx.closePath();
     ctx.fill();
   }
-  frameBeams.length = 0;
   ctx.globalCompositeOperation = 'source-over';
 }
 
 /* volumetric-ish cones under the mast lights, drawn over the scene */
 function drawCones() {
   ctx.globalCompositeOperation = 'lighter';
+  // Brief cool spill alongside moving headlights on the container walls.
+  for (const b of frameBeams) {
+    if (!REDUCED && b.i > .4 && b.x > -40 && b.x < 170) {
+      const p = projPoint(b.x + b.dir * b.len * .56, 1.7, b.z + (b.z < -20 ? 4 : -4));
+      if (!p || p[2] < 6) continue;
+      const r = Math.min(155, focal * 7 / p[2]);
+      ctx.globalAlpha = b.i * .23;
+      ctx.drawImage(GLOW_WHITE, p[0] - r, p[1] - r * .42, 2*r, r*.84);
+    }
+  }
+  frameBeams.length = 0;
+  ctx.globalAlpha = 1;
   /* light spill: a soft additive wash around strong or warm sources, drawn over the
      solids so the crane bay and the sodium-lit walls take on their light */
   for (const p of lightPools) {
     if (!p.spill) continue;
+    const pw = power(p);
+    if (!pw) continue;
     const c = projPoint(p.x, p.spillY || 1.5, p.z);
     if (!c) continue;
     const rx = Math.min(240, focal * p.r * (p.warm ? 1.35 : 1.2) / c[2]);
@@ -2278,7 +3353,7 @@ function drawCones() {
     ctx.scale(1, p.warm ? 0.5 : 0.38);
     const rgb = POOL_RGB[p.warm ? 'warm' : 'cool'];
     const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    const sk = p.spill * p.i * (p.warm ? 1.5 : 1);
+    const sk = p.spill * p.i * pw * (p.warm ? 1.5 : 1);
     g.addColorStop(0, `rgba(${rgb},${0.075 * sk})`);
     g.addColorStop(0.5, `rgba(${rgb},${0.028 * sk})`);
     g.addColorStop(1, `rgba(${rgb},0)`);
@@ -2288,13 +3363,15 @@ function drawCones() {
     ctx.restore();
   }
   for (const c of lightCones) {
+    const pw = power(c);
+    if (!pw) continue;
     const h = projPoint(c.x, c.y, c.z);
     const gl = projPoint(c.x - c.r * vCY, 0.02, c.z + c.r * vSY);
     const gr = projPoint(c.x + c.r * vCY, 0.02, c.z - c.r * vSY);
     if (!h || !gl || !gr) continue;
     const g = ctx.createLinearGradient(h[0], h[1], h[0], (gl[1] + gr[1]) / 2);
     const rgb = CONE_RGB[c.warm ? 'warm' : 'cool'];
-    const ci = c.i * (c.warm ? 2 : 1);
+    const ci = c.i * pw * (c.warm ? 2 : 1);
     g.addColorStop(0, `rgba(${rgb},${0.085 * ci})`);
     g.addColorStop(0.35, `rgba(${rgb},${0.03 * ci})`);
     g.addColorStop(1, `rgba(${rgb},0)`);
@@ -2314,7 +3391,9 @@ function drawCones() {
 function drawGlows(t) {
   ctx.globalCompositeOperation = 'lighter';
   for (const g of glowsStatic) {
-    let i = g.i;
+    const pw = power(g);
+    if (!pw) continue;
+    let i = g.i * pw;
     if (g.blink) i *= 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * (6.28 / g.blink) + g.phase));
     else i *= 0.9 + 0.1 * Math.sin(t * 1.7 + g.phase);
     queueGlow(g.x, g.y, g.z, g.r, g.kind, i, g.noReflect, g.streak);
@@ -2341,7 +3420,7 @@ function drawGlows(t) {
       if (q) {
         const sr = Math.min(26, Math.max(2, focal * g.r / q[2] * 3.2));
         ctx.globalAlpha = Math.min(1, g.i) * 0.26;
-        ctx.drawImage(GLOWS[g.kind], q[0] - sr * 0.75, q[1] - sr * 2.2, sr * 1.5, sr * 4.4);
+        ctx.drawImage(GLOWS[g.kind], q[0] - sr * 0.75, q[1] - sr * 2.2, sr * 1.5, sr * (4.4 + .55 * Math.sin(t * 2.6 + g.x)));
       }
     }
   }
@@ -2357,6 +3436,8 @@ const train = {
   x: 20, v: 9.5, wheel: 0, gap: 0,
   CARS: 9, CRUISE: 9.5
 };
+// Car centres behind the road unit; couplers meet at the car pitch.
+const trainCar = i => train.x - TPL.loco.front - CAR.coupler - i * CAR.pitch;
 train.update = function (dt) {
   if (this.gap > 0) {
     this.gap -= dt;
@@ -2368,38 +3449,45 @@ train.update = function (dt) {
   }
   this.v += (this.CRUISE - this.v) * 0.05 * dt;   // drifts toward track speed, never stops
   this.x += this.v * dt;
-  this.wheel += this.v * dt / 0.62;
-  const tail = this.x - 18.6 - (this.CARS - 1) * 18.1;
-  if (tail > 470) this.gap = 18 + rng() * 30;
+  this.wheel += this.v * dt;                      // metres rolled; each wheelset turns at its own radius
+  if (trainCar(this.CARS - 1) > 470) this.gap = 18 + rng() * 30;
 };
+/* Head-end lamps face forward and the marker faces back. A sprite drawn over an
+   opaque hood would shine through it, so each shows only from its own side. */
+function locoGlows(t, x, z, f, lead) {
+  if (CAM.x > x + t.lightsF[0][0] - 0.05) {
+    for (const l of t.lightsF) queueGlow(x + l[0], l[1], z + l[2], l[4], l[3], l[5] * f * (lead ? 1 : 0.55), false, !!l[6]);
+  }
+  if (CAM.x < x + t.lightsR[0][0]) for (const l of t.lightsR) queueGlow(x + l[0], l[1], z + l[2], l[4], l[3], l[5] * f, true);
+}
 train.draw = function () {
   if (this.gap > 0) return;
   const f = fog(dist(this.x, 2, TRACK_MAIN));
   if (this.x > -240 && this.x < 480 && f > 0.02) {
-    push(TPL.loco, this.x, 0, TRACK_MAIN, 0, 0, this.wheel, f, 0);
-    queueGlow(this.x + 9.05, 3.0, TRACK_MAIN - 0.3, 0.32, 'white', 0.95 * f, false, true);
-    queueGlow(this.x + 9.05, 3.0, TRACK_MAIN + 0.3, 0.32, 'white', 0.95 * f, false, true);
-    queueGlow(this.x + 8.6, 1.75, TRACK_MAIN - 0.95, 0.2, 'white', 0.5 * f);
-    queueGlow(this.x + 8.6, 1.75, TRACK_MAIN + 0.95, 0.2, 'white', 0.5 * f);
-    queueBeam(this.x + 10.2, TRACK_MAIN, 1, 21, f);
+    push(TPL.loco, this.x, 0, TRACK_MAIN, 0, 0, this.wheel / TPL.loco.r, f, 0);
+    locoGlows(TPL.loco, this.x, TRACK_MAIN, f, true);
+    queueBeam(this.x + TPL.loco.front, TRACK_MAIN, 1, 21, f);
   }
   for (let i = 0; i < this.CARS; i++) {
-    const cx = this.x - 18.6 - i * 18.1;
+    const cx = trainCar(i);
     if (cx < -240 || cx > 480) continue;
-    push(TPL.carLoaded, cx, 0, TRACK_MAIN, 0, 0, this.wheel * (0.62 / 0.5), fog(dist(cx, 2, TRACK_MAIN)), 0);
+    push(TPL.carLoaded, cx, 0, TRACK_MAIN, 0, 0, this.wheel / CAR.r, fog(dist(cx, 2, TRACK_MAIN)), 0);
   }
-  /* end-of-train marker on the last car */
-  const lx = this.x - 18.6 - (this.CARS - 1) * 18.1 - 7.7;
-  if (lx > -240) queueGlow(lx, 1.9, TRACK_MAIN, 0.2, 'red', 0.5 + 0.45 * Math.sin(perf * 6));
+  /* end-of-train device on the last car's rear coupler */
+  const lx = trainCar(this.CARS - 1) - CAR.coupler + 0.12;
+  if (lx > -240) queueGlow(lx, 1.32, TRACK_MAIN, 0.2, 'red', 0.5 + 0.45 * Math.sin(perf * 6));
 };
 
-/* --- rail cuts: a switcher locomotive pulls each string of well cars.
+/* --- rail cuts: a switcher locomotive pulls each string of flatcars.
        The working consist indexes forward one car-length per load; once every
        car is loaded it departs up the corridor while a fresh string of
        empties, already waiting behind, pulls in and spots under the hook. --- */
-const CAR_OFFS = [-34.8, -17.4, 0, 17.4, 34.8];
-const LOCO_OFF = 54;     // switcher couples ahead of the head car: 34.8 (car centre)
-                         // + 7.6 (car half) + 0.75 (coupler) + 9.9 (loco rear w/ pilot) + slack
+const CAR_OFFS = [-2, -1, 0, 1, 2].map(k => k * CAR.pitch);
+const LOAD_TOP = CAR.floor + 2.6;                          // top of a container on a car
+const HEAD = CAR_OFFS[4];                                  // head car: first under the hook
+const CUT_REAR = HEAD + CAR.coupler;                       // consist x to its rear coupler face
+const LOCO_OFF = HEAD + CAR.coupler + TPL.switcher.front;  // switcher coupled ahead of the head car
+const SPOT = CRANE.x - HEAD;
 function mkConsist(x, working) {
   return {
     x, v: 0, wheel: 0, fade: working ? 1 : 0,
@@ -2408,7 +3496,7 @@ function mkConsist(x, working) {
     cars: CAR_OFFS.map(off => ({ off, loaded: false, redT: 0 }))
   };
 }
-const rail = { list: [mkConsist(CRANE.x - 34.8, true), mkConsist(-292, false)] };
+const rail = { list: [mkConsist(SPOT, true), mkConsist(-300, false)] };
 rail.activeCut = function () { return this.list.find(c => c.state === 'work') || null; };
 rail.carUnderHook = function () {
   const a = this.activeCut();
@@ -2433,15 +3521,16 @@ rail.loadUnderHook = function () {          // called when the crane releases a 
     a.pendingAdvance = true;
   }
 };
+function rollCut(c, dt) { c.x += c.v * dt; c.wheel += c.v * dt; }
 rail.update = function (dt) {
   for (const c of this.list) {
     if (c.fade < 1 && c.state !== 'idle') c.fade = Math.min(1, c.fade + dt / 2.4);
     for (const car of c.cars) if (car.redT > 0) car.redT = Math.max(0, car.redT - dt / 2.2);
-    if ((c.pendingAdvance || c.state === 'depart') && Math.abs(crane.troZ - TRACK_CUT) < 2.6 && crane.spreaderBottom() < 4.1) continue;
+    if ((c.pendingAdvance || c.state === 'depart') && Math.abs(crane.troZ - TRACK_CUT) < 2.6 && crane.clearance() < LOAD_TOP + 0.6) continue;
     if (c.delay > 0) {
       c.delay -= dt;
       if (c.delay <= 0 && c.pendingAdvance) {
-        c.target = c.x + 17.4;
+        c.target = c.x + CAR.pitch;
         c.pendingAdvance = false;
       }
       if (c.delay > 0) continue;
@@ -2451,40 +3540,36 @@ rail.update = function (dt) {
       if (remain > 0.02) {
         const vAllow = Math.sqrt(Math.max(0, 2 * 0.35 * remain));
         c.v = Math.min(1.6, vAllow, c.v + 0.3 * dt);
-        c.x += c.v * dt;
-        c.wheel += c.v * dt / 0.5;
+        rollCut(c, dt);
       } else c.v = 0;
     } else if (c.state === 'depart') {
       c.v = Math.min(6.5, c.v + 0.35 * dt);
-      c.x += c.v * dt;
-      c.wheel += c.v * dt / 0.5;
+      rollCut(c, dt);
       if (c.x > 460) { c.state = 'idle'; c.v = 0; }
     } else if (c.state === 'approach') {
       const blocker = this.list.find(o => o !== c &&
-        (o.state === 'work' || o.state === 'spot' || (o.state === 'depart' && o.x - 43.8 < 128)));
+        (o.state === 'work' || o.state === 'spot' || (o.state === 'depart' && o.x - CUT_REAR < 128)));
       if (!blocker) { c.state = 'spot'; continue; }
-      const holdX = Math.min(blocker.x - 43.8 - 6 - (LOCO_OFF + 10.5), CRANE.x - 34.8);
+      const holdX = Math.min(blocker.x - CUT_REAR - 6 - (LOCO_OFF + TPL.switcher.front + 0.5), SPOT);
       const remain = holdX - c.x;
       if (remain > 0.05) {
         const vAllow = Math.sqrt(Math.max(0, 2 * 0.3 * remain));
         c.v = Math.min(5.5, vAllow, c.v + 0.25 * dt);
-        c.x += c.v * dt;
-        c.wheel += c.v * dt / 0.5;
+        rollCut(c, dt);
       } else c.v = 0;
     } else if (c.state === 'spot') {
-      const remain = (CRANE.x - 34.8) - c.x;
+      const remain = SPOT - c.x;
       if (remain > 0.03) {
         const vAllow = Math.sqrt(Math.max(0, 2 * 0.3 * remain));
         c.v = Math.min(4.5, vAllow, c.v + 0.25 * dt);
-        c.x += c.v * dt;
-        c.wheel += c.v * dt / 0.5;
+        rollCut(c, dt);
       } else {
-        c.v = 0; c.x = CRANE.x - 34.8; c.target = c.x; c.state = 'work';
+        c.v = 0; c.x = SPOT; c.target = c.x; c.state = 'work';
       }
     } else if (c.state === 'idle') {
       const other = this.list.find(o => o !== c);
       if (other && other.state === 'work') {
-        c.x = -292 - rng() * 20;
+        c.x = -300 - rng() * 20;
         c.v = 0; c.fade = 0; c.target = c.x;
         c.state = 'approach';
         for (const car of c.cars) { car.loaded = false; car.redT = 0; }
@@ -2498,10 +3583,9 @@ rail.draw = function () {
     const locoX = c.x + LOCO_OFF;
     const fL = fog(dist(locoX, 2, TRACK_CUT)) * c.fade;
     if (fL > 0.02) {
-      push(TPL.loco, locoX, 0, TRACK_CUT, 0, 0, c.wheel * (0.5 / 0.62), fL, 0);
-      queueGlow(locoX + 9.05, 3.0, TRACK_CUT - 0.3, 0.3, 'white', 0.9 * fL, false, true);
-      queueGlow(locoX + 9.05, 3.0, TRACK_CUT + 0.3, 0.3, 'white', 0.9 * fL, false, true);
-      if (c.v > 0.2) queueBeam(locoX + 10.2, TRACK_CUT, 1, 19, fL);
+      push(TPL.switcher, locoX, 0, TRACK_CUT, 0, 0, c.wheel / TPL.switcher.r, fL, 0);
+      locoGlows(TPL.switcher, locoX, TRACK_CUT, fL, c.v > 0.2);
+      if (c.v > 0.2) queueBeam(locoX + TPL.switcher.front, TRACK_CUT, 1, 19, fL);
     }
     for (const car of c.cars) {
       const cx = c.x + car.off;
@@ -2509,7 +3593,7 @@ rail.draw = function () {
       if (f < 0.02) continue;
       // Keep load and chassis in one render object so the container also masks
       // the far sill on working cars, including immediately after a crane drop.
-      push(car.loaded ? TPL.carLoaded : TPL.carEmpty, cx, 0, TRACK_CUT, 0, 0, c.wheel, f, car.redT);
+      push(car.loaded ? TPL.carLoaded : TPL.carEmpty, cx, 0, TRACK_CUT, 0, 0, c.wheel / CAR.r, f, car.redT);
     }
   }
 };
@@ -2523,7 +3607,7 @@ const crane = {
   seq: 0, dwell: 0,
   STEPS: [
     { op: 'move', z: TRACK_CUT },
-    { op: 'hoist', L: 10.84 },   // container bottom lands on the well-car floor (y 0.75)
+    { op: 'hoist', L: CRANE.trolleyY - 0.36 - 2.6 - CAR.floor },   // container bottom lands on the car's pedestals
     { op: 'release', t: 1.5 },
     { op: 'hoist', L: 4.2 },
     { op: 'move', z: PAD_Z },
@@ -2549,8 +3633,11 @@ function positionAxis(actor, key, velocity, target, vmax, acc, dt) {
   }
   return false;
 }
+const HOVER_LOADED = CRANE.trolleyY - 0.36 - 2.6 - (TPL.switcher.bounds.max[1] + 0.7);
 crane.spreaderBottom = function () { return CRANE.trolleyY - this.L * Math.cos(this.theta) - 0.36; };
 crane.loadBottom = function () { return this.spreaderBottom() - 2.6; };
+// Lowest point of whatever hangs from the hoist: the load, or the bare spreader.
+crane.clearance = function () { return this.carrying ? this.loadBottom() : this.spreaderBottom(); };
 crane.update = function (dt) {
   const step = this.STEPS[this.seq];
   if (step.op === 'move') {
@@ -2561,7 +3648,8 @@ crane.update = function (dt) {
     const waiting = step.L > 9 && (this.carrying ? !car || car.loaded : !delivery.anyParked());
     // Hover above the landing until both the receiving vehicle and the load are settled.
     const unsettled = Math.abs(this.theta) > 0.006 || Math.abs(this.omega) > 0.009;
-    const target = waiting ? Math.min(this.L, 8.0) : (step.L > 9 && unsettled ? Math.min(step.L - 0.65, this.L + 0.1) : step.L);
+    // A load held over the track waits high enough to clear a passing switcher.
+    const target = waiting ? Math.min(this.L, this.carrying ? HOVER_LOADED : 8.0) : (step.L > 9 && unsettled ? Math.min(step.L - 0.65, this.L + 0.1) : step.L);
     const arrived = positionAxis(this, 'L', 'hoistV', target, this.carrying ? 0.75 : 1.0, 0.55, dt);
     if (arrived && target === step.L) this.next();
   } else {
@@ -2689,14 +3777,14 @@ delivery.draw = function () {
   for (const t of this.list) {
     if (t.state === 'idle') continue;
     const f = fog(dist(t.x, 2, PAD_Z));
-    push(TPL.yard, t.x, 0, PAD_Z, 0, 0, t.wheel, f, 0);
-    if (t.loaded) push(TPL_BOX, t.x, 1.25, PAD_Z, 0, 0, null, f, 0, -0.05);
-    for (const l of TPL.yard.lightsF) queueGlow(t.x + l[0], l[1], PAD_Z + l[2], 0.24, 'white', 0.8 * f, false, true);
-    for (const l of TPL.yard.lightsR) queueGlow(t.x + l[0], l[1], PAD_Z + l[2], 0.18, 'red', 0.4 * f);
+    // The load rides inside the model until the spreader takes it.
+    push(t.loaded ? TPL.yardLoaded : TPL.yard, t.x, 0, PAD_Z, 0, 0, t.wheel, f, 0);
+    if (CAM.x > t.x + TPL.yard.front) for (const l of TPL.yard.lightsF) queueGlow(t.x + l[0], l[1], PAD_Z + l[2], 0.22, 'white', 0.8 * f, false, true);
+    if (CAM.x < t.x + TPL.yard.lightsR[0][0]) for (const l of TPL.yard.lightsR) queueGlow(t.x + l[0], l[1], PAD_Z + l[2], 0.18, 'red', 0.4 * f);
     const b = TPL.yard.beacon;
     queueGlow(t.x + b[0], b[1], PAD_Z + b[2], 0.16, 'amber',
       t.v > 0.2 ? 0.6 + 0.35 * Math.sin(perf * 8) : 0.3, true);
-    if (t.v > 0.5) queueBeam(t.x + 11.8, PAD_Z, 1, 16, f);
+    if (t.v > 0.5) queueBeam(t.x + TPL.yard.front + 0.2, PAD_Z, 1, 16, f);
   }
 };
 
@@ -2707,21 +3795,22 @@ function buildAircraft(regional) {
   const faces = [], detail = [];
   const length = regional ? 29.9 : 37.57, span = regional ? 27.8 : 35.8;
   const radius = regional ? 1.35 : 1.975, half = length / 2;
-  const face = (points, material) => faces.push({ points, material: material || 'skin' });
+  const face = (points, material, closed) => faces.push({ points, material: material || 'skin', closed: !!closed });
   function body(stations, cy, cz, radial, material) {
     const rings = stations.map(([x, r, y]) => Array.from({length: radial}, (_, i) => {
       const a = i / radial * Math.PI * 2;
       return [x, cy + (y || 0) + Math.sin(a) * r, cz + Math.cos(a) * r];
     }));
+    // Tube faces wind consistently, so the far side of a fuselage or nacelle is culled.
     for (let i = 1; i < rings.length; i++) for (let j = 0; j < radial; j++) {
       const k = (j + 1) % radial;
-      face([rings[i - 1][j], rings[i][j], rings[i][k], rings[i - 1][k]], material);
+      face([rings[i - 1][j], rings[i][j], rings[i][k], rings[i - 1][k]], material, true);
     }
     return rings;
   }
   body([[-half, 0.08, 0.48], [-half + 2.3, radius * 0.42, 0.4], [-half + 6, radius * 0.88, 0.1],
     [-half + 9, radius, 0], [half - 5.8, radius, 0], [half - 3.2, radius * 0.83, -0.04],
-    [half - 1.2, radius * 0.43, -0.25], [half, 0.05, -0.38]], 0, 0, 12);
+    [half - 1.2, radius * 0.43, -0.25], [half, 0.05, -0.38]], 0, 0, 14);
   for (const side of [-1, 1]) {
     // Swept, tapered lifting surfaces with thickness and dihedral.
     const tipZ = side * span / 2;
@@ -2737,7 +3826,7 @@ function buildAircraft(regional) {
     // Under-wing engine, pylon, dark intake and exhaust. No landing gear in flight.
     const ez = side * span * 0.165, er = regional ? 0.82 : 1.1;
     face([[2.4, -0.8, ez], [-0.9, -0.8, ez], [-1.4, -1.7, ez], [2.6, -1.7, ez]], 'shadow');
-    body([[-1.6, er * 0.65], [-0.7, er * 0.92], [1.65, er], [2.65, er * 0.88]], -2.05, ez, 10);
+    body([[-1.6, er * 0.65], [-0.7, er * 0.92], [1.65, er], [2.65, er * 0.88]], -2.05, ez, 12);
     const inlet = Array.from({length: 12}, (_, i) => [2.67, -2.05 + Math.sin(i * Math.PI / 6) * er * 0.76, ez + Math.cos(i * Math.PI / 6) * er * 0.76]);
     face(inlet, 'glass');
     // Cockpit glazing wraps around the nose; cabin windows stay subtle at skyline scale.
@@ -2750,6 +3839,7 @@ function buildAircraft(regional) {
   return { faces, detail, span, length, radius };
 }
 const AIRLINERS = [buildAircraft(false), buildAircraft(true)];
+const AIR_FRONT = 1;   // screen winding of an outward-facing tube panel
 const AIRCRAFT_INTERVAL = 30, AIRCRAFT_HALF_PASS = 13.5;
 const aircraft = { active: false, t: 8, dir: 1, pass: 0, s: 0, D: 1060, Y: 130, V: 103, heading: CAM.yaw };
 aircraft.update = function (dt) {
@@ -2787,12 +3877,24 @@ aircraft.draw = function () {
       if (!p) break;
       projected.push(p); depth += p[2];
     }
-    if (projected.length === face.points.length) panels.push({face, projected, depth: depth / projected.length});
+    if (projected.length !== face.points.length) continue;
+    if (face.closed) {
+      let area = 0;
+      for (let i = 0; i < projected.length; i++) {
+        const a = projected[i], b = projected[(i + 1) % projected.length];
+        area += a[0] * b[1] - b[0] * a[1];
+      }
+      if (area * AIR_FRONT <= 0) continue;
+    }
+    panels.push({face, projected, depth: depth / projected.length});
   }
   panels.sort((a, b) => b.depth - a.depth);
   const fade = Math.min(1, Math.max(0, (this.D * 1.5 - Math.abs(this.s)) / 150),
     Math.max(0, AIRCRAFT_HALF_PASS - Math.abs(this.s) / this.V));
-  const colors = { skin: [120,137,159], shadow: [52,67,89], glass: [17,30,50], tail: [133,86,102] };
+  // Night-sky wireframe: dark skin lit faintly from above, light panel edges,
+  // a crimson fin. The mesh lines carry the same blueprint language as the yard.
+  const colors = { skin: [27, 40, 64], shadow: [16, 25, 43], glass: [9, 17, 31], tail: [78, 24, 42] };
+  const edges = { skin: '#bcd0f4', shadow: '#a3b9e2', glass: '#c9dbff', tail: '#ff6b7d' };
   for (const panel of panels) {
     const v = panel.face.points;
     const uy = v[1][1] - v[0][1], uz = v[1][2] - v[0][2], ux = v[1][0] - v[0][0];
@@ -2800,10 +3902,11 @@ aircraft.draw = function () {
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const shade = Math.abs(ny) / (Math.hypot(nx, ny, nz) || 1);
     ctx.beginPath(); panel.projected.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath();
-    const color = colors[panel.face.material], illumination = 0.62 + shade * 0.3;
+    const m = panel.face.material, color = colors[m], illumination = 0.78 + shade * 0.5;
     ctx.fillStyle = `rgb(${color.map(c => Math.round(c * illumination)).join(',')})`;
     ctx.globalAlpha = fade; ctx.fill();
-    ctx.strokeStyle = '#a8bacf'; ctx.lineWidth = 0.35; ctx.globalAlpha = fade * 0.08; ctx.stroke();
+    ctx.strokeStyle = edges[m]; ctx.lineWidth = 0.6;
+    ctx.globalAlpha = fade * (m === 'tail' ? 0.55 : m === 'glass' ? 0.5 : 0.3); ctx.stroke();
   }
   camLocal(_cl);
   ctx.beginPath();
@@ -2811,7 +3914,7 @@ aircraft.draw = function () {
     const a = model.detail;
     if ((a[i + 2] + a[i + 5]) * _cl[2] >= 0) pathSegL(a[i], a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5]);
   }
-  ctx.strokeStyle = '#17263c'; ctx.globalAlpha = fade * 0.7; ctx.lineWidth = 0.7; ctx.stroke();
+  ctx.strokeStyle = '#ffd9a8'; ctx.globalAlpha = fade * 0.55; ctx.lineWidth = 0.8; ctx.stroke();   // lit cabin windows
   const light = (x, y, z, kind, power, size) => {
     l2w(x, y, z, _w);
     queueGlow(_w[0], _w[1], _w[2], size || 0.5, kind, power * fade, true);
@@ -2890,10 +3993,12 @@ function updateTrucks(dt) {
 }
 function truckGlows(x, rz, dir, tr, f) {
   const t = tr.tpl;
-  for (const l of t.lightsF) queueGlow(x + dir * l[0], l[1], rz + dir * l[2], 0.24, 'white', 0.8 * f, false, true);
-  for (const l of t.lightsM) queueGlow(x + dir * l[0], l[1], rz + dir * l[2], 0.11, 'amber', 0.4 * f, true);
-  for (const l of t.lightsR) queueGlow(x + dir * l[0], l[1], rz + dir * l[2], 0.2, 'red', (tr.braking ? 0.95 : 0.45) * f);
-  for (const l of t.lightsRM) queueGlow(x + dir * l[0], l[1], rz + dir * l[2], 0.12, 'red', 0.4 * f, true);
+  // A light sprite drawn over an opaque trailer would shine through it.
+  const viewX = (CAM.x - x)*dir;
+  if (viewX > t.lightsF[0][0]) for (const l of t.lightsF) queueGlow(x + dir * l[0], l[1], rz + dir * l[2], 0.24, 'white', 0.8 * f, false, true);
+  if (viewX > t.lightsM[0][0]) for (const l of t.lightsM) queueGlow(x + dir * l[0], l[1], rz + dir * l[2], 0.11, 'amber', 0.4 * f, true);
+  if (viewX < t.lightsR[0][0]) for (const l of t.lightsR) queueGlow(x + dir * l[0], l[1], rz + dir * l[2], 0.2, 'red', (tr.braking ? 0.95 : 0.45) * f);
+  if (viewX < t.lightsRM[0][0]) for (const l of t.lightsRM) queueGlow(x + dir * l[0], l[1], rz + dir * l[2], 0.12, 'red', 0.4 * f, true);
   queueBeam(x + dir * 9.85, rz, dir, 15, f);
 }
 
@@ -3061,9 +4166,8 @@ forklift.draw = function () {
   }
   const yawq = this.yaw;
   const f = fog(dist(this.x, 1.5, this.z));
-  push(TPL.forklift, this.x, 0, this.z, yawq, 0, this.wheel, f, 0);
-  push(TPL_CARR, this.x, this.lift, this.z, yawq, 0, null, f, 0, -0.05);
-  if (this.carry) push(TPL_LOAD, this.x, this.lift, this.z, yawq, 0, null, f, 0, -0.06);
+  // Mast, carriage and any load are sections of one model, raised to `lift`.
+  push(this.carry ? TPL.forkliftLoaded : TPL.forklift, this.x, 0, this.z, yawq, 0, this.wheel, f, 0, 0, this.lift);
   const b = TPL.forklift.beacon;
   const cy = Math.cos(yawq), sy = Math.sin(yawq);
   queueGlow(this.x + b[0] * cy + b[2] * sy, b[1], this.z - b[0] * sy + b[2] * cy, 0.16, 'amber',
@@ -3074,7 +4178,7 @@ forklift.draw = function () {
 
 /* soft haze sprite in a given tint, shared by the exhaust puffs and the fog banks */
 function makeHaze(rgb) {
-  const c = document.createElement('canvas');
+  const c = host.makeCanvas();
   c.width = c.height = 64;
   const g = c.getContext('2d');
   const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -3124,7 +4228,7 @@ function updateExhaust(dt) {
     exhaust.tMain -= dt;
     if (exhaust.tMain <= 0) {
       exhaust.tMain = 0.26 + rng() * 0.1;
-      emitPuff(train.x + 0.82, 4.25, TRACK_MAIN, train.v, 0.55);
+      emitPuff(train.x + TPL.loco.stack[0], TPL.loco.stack[1], TRACK_MAIN, train.v, 0.55);
     }
   }
   for (let i = 0; i < rail.list.length; i++) {
@@ -3134,7 +4238,7 @@ function updateExhaust(dt) {
     exhaust.tCut[i] -= dt;
     if (exhaust.tCut[i] <= 0) {
       exhaust.tCut[i] = moving ? 0.22 + rng() * 0.08 : 0.9 + rng() * 0.4;
-      emitPuff(c.x + LOCO_OFF + 0.82, 4.25, TRACK_CUT, c.v, moving ? 0.9 : 0.35);
+      emitPuff(c.x + LOCO_OFF + TPL.switcher.stack[0], TPL.switcher.stack[1], TRACK_CUT, c.v, moving ? 0.9 : 0.35);
     }
   }
   for (let i = puffs.length - 1; i >= 0; i--) {
@@ -3252,13 +4356,13 @@ function drawBackground() {
   sky.addColorStop(0.55, '#060d24');
   sky.addColorStop(1, '#0c183a');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, Math.ceil(hy) + 1);
+  ctx.fillRect(0, 0, W + 1, Math.ceil(hy) + 1);
   const gnd = ctx.createLinearGradient(0, hy, 0, H);
   gnd.addColorStop(0, '#0a1531');
   gnd.addColorStop(0.28, '#070f25');
   gnd.addColorStop(1, '#04091a');
   ctx.fillStyle = gnd;
-  ctx.fillRect(0, hy, W, H - hy + 1);
+  ctx.fillRect(0, hy, W + 1, H - hy + 1);
   /* horizon haze */
   const band = ctx.createLinearGradient(0, hy - 80, 0, hy + 110);
   band.addColorStop(0, 'rgba(110,150,255,0)');
@@ -3314,6 +4418,75 @@ function drawGroundHaze() {
   ctx.fillRect(0, y0, W, y2 - y0);
 }
 
+// Thin steam above the two existing roof vents, drifting with the river wind.
+function drawSteam(t) {
+  if (economical) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const z of [41,85]) {
+    for (let i=0; i<10; i++) {
+      const a = (t * .087 + i * .1 + z * .17) % 1;
+      const p = projPoint(137 + 11*a, 11.6 + a*13, z + 9*a*a + Math.sin(i + t*.35)*a);
+      if (!p) continue;
+      const r = (2 + a*7) * focal / p[2];
+      ctx.globalAlpha = .065 * Math.sin(Math.PI * a);
+      ctx.drawImage(FOG_SPR, p[0]-r*1.45, p[1]-r, r*2.9, r*2);
+    }
+  }
+  ctx.restore();
+}
+
+// Drizzle is visible mostly in the work lights. Use an independent sequence
+// so the weather never changes the motion of the original yard simulation.
+const rainRandom = mulberry32(1958);
+const drops = Array.from({length: 330}, () => [rainRandom(), rainRandom(), rainRandom()]);
+function drawRain(t) {
+  if (REDUCED || economical) return;
+  const strength = ease(unit((Math.sin(t*.154+.35) + .05) * 1.5));
+  if (strength < .015) return;
+  const light = projPoint(26, 11, 9);
+  if (!light) return;
+  const count = view.compact ? 125 : 330;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineWidth = .8;
+  ctx.strokeStyle = '#b7d0ff';
+  for (let i=0; i<count; i++) {
+    const [px,py,k] = drops[i];
+    const y = (py + t*(.38 + k*.44)) % 1;
+    const x = (px + y*.08 + t*.013) % 1;
+    const dx = (x*W - light[0]) / H, dy = y - light[1]/H;
+    const a = .027 + .24 * Math.exp(-18*(dx*dx + dy*dy));
+    ctx.globalAlpha = a*strength*(.4 + k*.6);
+    const len = (2+k*8)*(view.compact ? .68 : 1);
+    ctx.beginPath();
+    ctx.moveTo(x*W, y*H);
+    ctx.lineTo(x*W+len*.17, y*H+len);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Pick out the two rail edges as the shot hands off to the statistics grid.
+function drawTrackLight() {
+  const q = ease(unit((view.u - .58) / .42));
+  if (!q) return;
+  ctx.save();
+  const g = ctx.createLinearGradient(0,H*.44,0,H);
+  g.addColorStop(0,'rgba(239,42,72,0)');
+  g.addColorStop(.63,'rgba(239,42,72,.5)');
+  g.addColorStop(1,'rgba(255,119,141,.92)');
+  ctx.globalAlpha = q;
+  ctx.strokeStyle = g;
+  ctx.shadowColor = '#ef2a48';
+  ctx.shadowBlur = 9;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  for (const z of [TRACK_MAIN-.86,TRACK_MAIN+.86]) pathSeg(-8,.16,z,180,.16,z);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawGround() {
   ctx.globalAlpha = 1;
   for (const t of groundFills) {
@@ -3344,6 +4517,8 @@ let dbgEl = null;   // debug readout element (declared here: render() runs befor
 function render(t) {
   const t0 = DEBUG ? performance.now() : 0;
   perf = t;
+  coldTick();
+  dolly(t);
   computeView(t);
   drawBackground();
   drawSky(t);
@@ -3352,6 +4527,7 @@ function render(t) {
   aircraft.draw();
   drawGround();
   drawGroundHaze();
+  drawSteam(t);
 
   /* collect this frame's solids */
   frameN = 0;
@@ -3370,9 +4546,11 @@ function render(t) {
 
   drawShadows(list);
   drawLighting();
+  drawTrackLight();
   drawFrame(list);
   drawCones();
   drawGlows(t);
+  drawRain(t);
   ctx.globalAlpha = 1;
   if (DEBUG) { lastFrameMs = performance.now() - t0; drawDebug(); }
 }
@@ -3399,16 +4577,26 @@ function tick(dt) {
 }
 
 const STEP = 1 / 120;
-let accumulator = 0, simulationTime = 0, raf = 0, inView = true, paused = REDUCED;
-function canAnimate() { return !paused && !document.hidden && inView; }
+let accumulator = 0, simulationTime = 0, raf = 0, visible = true, paused = REDUCED;
+function canAnimate() { return !paused && visible; }
 function syncPlayback() {
-  if (canAnimate() && !raf) { last = 0; raf = requestAnimationFrame(frameLoop); }
-  else if (!canAnimate() && raf) { cancelAnimationFrame(raf); raf = 0; last = 0; }
+  if (canAnimate() && !raf) { last = 0; raf = host.raf(frameLoop); }
+  else if (!canAnimate() && raf) { host.caf(raf); raf = 0; last = 0; }
 }
+let lastPaint = -100;
 function frameLoop(ms) {
   raf = 0;
   if (!canAnimate()) return;
+  // Cap work on smaller or low-power devices without slowing the simulation.
+  const cadence = economical ? 40 : view.compact ? 33.3 : 16.5;
+  if (!DEBUG && ms - lastPaint < cadence - 1) {
+    raf = host.raf(frameLoop);
+    return;
+  }
+  lastPaint = ms;
   const now = ms / 1000;
+  view.u += (view.target - view.u) * (last ? 1 - Math.exp(-11 * Math.min(.1, now - last)) : 1);
+  if (Math.abs(view.target - view.u) < .0001) view.u = view.target;
   // Fixed substeps make springs, stopping distances and turns independent of display Hz.
   accumulator += Math.min(0.1, last ? now - last : STEP);
   last = now;
@@ -3416,53 +4604,49 @@ function frameLoop(ms) {
     tick(STEP); simulationTime += STEP; accumulator -= STEP;
   }
   frames++; render(simulationTime);
-  raf = requestAnimationFrame(frameLoop);
+  raf = host.raf(frameLoop);
 }
-document.addEventListener('visibilitychange', syncPlayback);
-new IntersectionObserver(entries => { inView = entries[0].isIntersecting; syncPlayback(); }, {threshold: 0}).observe(hero);
-motionQuery.addEventListener('change', () => {
-  REDUCED = motionQuery.matches; paused = REDUCED;
-  par.yaw = par.pitch = par.tYaw = par.tPitch = 0;
-  syncPlayback(); render(simulationTime);
-});
 
-/* ---------------------------------------------------------------- sizing & input */
+/* ---------------------------------------------------------------- sizing */
 
-function resize() {
-  DPR = Math.min(1.5, window.devicePixelRatio || 1);
-  W = hero.clientWidth;
-  H = hero.clientHeight;
+// w, h: the hero in CSS pixels; dpr: raster scale; q: scroll position through the approach (0–1)
+let lastSize = [1, 1, 1, 0];
+function resize(w, h, dpr, q) {
+  lastSize = [w, h, dpr, q];
+  DPR = dpr;
+  W = w;
+  H = h;
   canvas.width = Math.round(W * DPR);
   canvas.height = Math.round(H * DPR);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   halfW = W / 2;
-  const portrait = W / H < 0.85;
+  const portrait = view.compact = W <= 980 || W/H < .85;
+  view.target = view.u = REDUCED ? 0 : q;
   halfH = portrait ? H * 0.70 : H * 0.55;
   focal = (H / 2) / Math.tan((CAM.fov + (portrait ? 8 * Math.PI / 180 : 0)) / 2);
   viewYawOff = portrait ? -0.24 : 0;
   render(simulationTime);
 }
 buildWorld();
-new ResizeObserver(resize).observe(hero);
-resize();
-/* paint one frame immediately so the hero is never blank before the first rAF
-   (e.g. when the page opens in a background tab) */
-computeView(0); render(0);
 
-hero.addEventListener('pointermove', (e) => {
-  if (REDUCED || paused || e.pointerType !== 'mouse') return;
-  const r = hero.getBoundingClientRect();
-  par.tYaw = ((e.clientX - r.left) / r.width - 0.5) * 0.018;
-  par.tPitch = ((e.clientY - r.top) / r.height - 0.5) * 0.009;
-});
-hero.addEventListener('pointerleave', () => { par.tYaw = 0; par.tPitch = 0; });
-syncPlayback();
+/* what the page (or the worker wrapper) can ask of the scene */
+const api = {
+  resize,
+  scroll(q) { view.target = REDUCED ? 0 : q; },
+  pointer(yaw, pitch) { if (REDUCED || paused) return; par.tYaw = yaw; par.tPitch = pitch; },
+  play(on) { visible = on; syncPlayback(); },
+  reduced(on, w, h, dpr, q) {
+    REDUCED = on; paused = on;
+    par.yaw = par.pitch = par.tYaw = par.tPitch = 0;
+    resize(w, h, dpr, q); syncPlayback();
+  }
+};
 
 /* ---------------------------------------------------------------- debug */
 
-window.TUNE = {
+if (typeof window !== 'undefined') window.TUNE = {
   CAM,
   set(patch) { Object.assign(CAM, patch); focal = (H / 2) / Math.tan(CAM.fov / 2); },
   get() {
@@ -3470,7 +4654,7 @@ window.TUNE = {
       pitch: +(CAM.pitch * 180 / Math.PI).toFixed(2), fov: +(CAM.fov * 180 / Math.PI).toFixed(1) };
   },
   stats() { return { objects: frameN, statics: statics.length, frameMs: +lastFrameMs.toFixed(2), dpr: DPR, frames, reduced: REDUCED, paused, running: !!raf, simulationTime, size: [W, H] }; },
-  resize,
+  resize() { resize(...lastSize); },
   render() { render(perf); },
   crane, rail, delivery, forklift, train, trucks, trucks2, trucks3, gate, aircraft, puffs, fogBanks,
   pause(value = true) { paused = value; syncPlayback(); },
@@ -3515,4 +4699,181 @@ if (DEBUG) {
   });
 }
 
+return api;
+}
+
+/* ---------------------------------------------------------------- worker side */
+
+// Runs inside the worker: builds the scene on the transferred canvas and relays the page's calls.
+function yardWorker() {
+  const raf = typeof requestAnimationFrame === 'function'
+    ? f => requestAnimationFrame(f)
+    : f => setTimeout(() => f(performance.now()), 16);
+  const caf = typeof cancelAnimationFrame === 'function' ? id => cancelAnimationFrame(id) : id => clearTimeout(id);
+  let scene = null, coldDone = false;
+  self.onmessage = e => {
+    const m = e.data;
+    if (m.t === 'init') {
+      const c = m.config;
+      try {
+        scene = yardScene({
+          canvas: m.canvas, makeCanvas: () => new OffscreenCanvas(1, 1), raf, caf,
+          economical: c.economical, reduced: c.reduced, debug: false, search: c.search,
+          cold: c.cold, coldAt: c.coldAt - performance.timeOrigin, coldDone: () => coldDone
+        });
+        if (scene) { scene.resize(...m.size); scene.play(m.play); }
+      } catch (err) { scene = null; }
+      self.postMessage({ t: scene ? 'ready' : 'fail' });
+      return;
+    }
+    if (m.t === 'coldEnd') coldDone = true;
+    else if (scene && scene[m.t]) scene[m.t](...m.a);
+  };
+}
+
+/* ---------------------------------------------------------------- page side */
+
+let canvas = document.getElementById('scene');
+if (!canvas) return;
+const hero = canvas.parentElement;
+const journey = document.getElementById('approach');
+const storyActions = hero.querySelector('.hero__actions');
+const storyFoot = hero.querySelector('.hero__foot');
+const root = document.documentElement;
+const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+const unit = x => Math.max(0, Math.min(1, x));
+const ease = q => q*q*(3-2*q);
+const debug = /[?&]debug/.test(location.search);
+const economical = (navigator.hardwareConcurrency || 8) <= 4 || !!(navigator.connection && navigator.connection.saveData);
+let reduced = motionQuery.matches;
+const cold = !reduced && root.classList.contains('cold-open');
+const coldAt = performance.now();
+const coldOver = () => hero.classList.contains('skip-intro') || !root.classList.contains('cold-open');
+const pixelRatio = () => Math.min(economical ? 1 : 1.5, window.devicePixelRatio || 1);
+
+let W = 0, H = 0, reach = 0, q = 0, heroLeft = 0, heroTop = 0, inView = true;
+const playing = () => inView && !document.hidden;
+
+function onPage(el) {
+  const s = yardScene({
+    canvas: el, makeCanvas: () => document.createElement('canvas'),
+    raf: f => requestAnimationFrame(f), caf: id => cancelAnimationFrame(id),
+    economical, reduced, debug, search: location.search,
+    cold, coldAt, coldDone: coldOver
+  });
+  return s && { call: (name, ...a) => { if (s[name]) s[name](...a); } };
+}
+
+function inWorker() {
+  if (debug || typeof canvas.transferControlToOffscreen !== 'function' ||
+      typeof OffscreenCanvas !== 'function' || typeof Worker !== 'function') return null;
+  let worker;
+  try {
+    if (!new OffscreenCanvas(1, 1).getContext('2d')) return null;
+    const src = yardScene.toString() + '\n;(' + yardWorker.toString() + ')();';
+    worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  } catch (err) { return null; }
+  const off = canvas.transferControlToOffscreen();
+  canvas.classList.add('is-pending');
+  worker.postMessage({
+    t: 'init', canvas: off, size: [W, H, pixelRatio(), q], play: playing(),
+    config: { economical, reduced, search: location.search, cold, coldAt: performance.timeOrigin + coldAt }
+  }, [off]);
+  // If the worker can't run the scene, draw it on the page after all, on a fresh canvas.
+  let failed = false;
+  const fail = () => {
+    if (failed) return;
+    failed = true;
+    worker.terminate();
+    const fresh = canvas.cloneNode(false);
+    fresh.classList.remove('is-pending');
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+    scene = onPage(fresh);
+    if (scene) { scene.call('resize', W, H, pixelRatio(), q); scene.call('play', playing()); }
+  };
+  worker.addEventListener('message', e => {
+    if (e.data.t === 'ready') canvas.classList.remove('is-pending');
+    else if (e.data.t === 'fail') fail();
+  });
+  worker.addEventListener('error', e => { e.preventDefault(); fail(); });
+  return { call: (name, ...a) => { if (!failed) worker.postMessage({ t: name, a }); }, worker: true };
+}
+
+// How far through the approach the page has scrolled; the headline fades and lifts with it.
+function measure() {
+  W = hero.clientWidth;
+  H = hero.clientHeight;
+  reach = Math.max(0, journey.offsetHeight - H);
+}
+const progress = top => reduced || !reach ? 0 : unit(-top / reach);
+let inert = false;
+function apply(v) {
+  if (v === q) return false;
+  q = v;
+  const fade = ease(unit((q - .11) / .54));
+  hero.style.setProperty('--fade', (1 - fade).toFixed(4));
+  hero.style.setProperty('--rise', (-70 * fade).toFixed(2) + 'px');
+  hero.style.setProperty('--blend', ease(unit((q - .56) / .44)).toFixed(3));
+  if ((fade > .96) !== inert) storyActions.inert = storyFoot.inert = inert = fade > .96;
+  return true;
+}
+
+journey.classList.add('live');
+measure();
+apply(progress(journey.getBoundingClientRect().top));
+let scene = inWorker();
+if (!scene) {
+  scene = onPage(canvas);
+  if (!scene) return;
+  scene.call('resize', W, H, pixelRatio(), q);
+}
+
+// Scroll: read in the frame's measure phase, write in its mutate phase (js/frame.js).
+let journeyTop = 0;
+const frame = window.CIU_FRAME;
+const follower = {
+  measure() {
+    journeyTop = journey.getBoundingClientRect().top;
+    const r = hero.getBoundingClientRect();
+    heroLeft = r.left; heroTop = r.top;
+  },
+  mutate() { if (apply(progress(journeyTop))) scene.call('scroll', q); }
+};
+if (frame) frame.follow(follower);
+else window.addEventListener('scroll', () => { follower.measure(); follower.mutate(); }, { passive: true });
+
+let sized = '';
+new ResizeObserver(() => {
+  measure();
+  apply(progress(journey.getBoundingClientRect().top));
+  const key = [W, H, pixelRatio(), reach].join();
+  if (key === sized) return;
+  sized = key;
+  scene.call('resize', W, H, pixelRatio(), q);
+}).observe(journey);
+
+new IntersectionObserver(entries => { inView = entries[0].isIntersecting; scene.call('play', playing()); }, { threshold: 0 }).observe(hero);
+document.addEventListener('visibilitychange', () => scene.call('play', playing()));
+motionQuery.addEventListener('change', () => {
+  reduced = motionQuery.matches;
+  measure();
+  apply(progress(journey.getBoundingClientRect().top));
+  scene.call('reduced', reduced, W, H, pixelRatio(), q);
+});
+
+// pointer parallax (mouse only)
+hero.addEventListener('pointermove', e => {
+  if (reduced || e.pointerType !== 'mouse' || !W || !H) return;
+  scene.call('pointer', ((e.clientX - heroLeft) / W - 0.5) * 0.018, ((e.clientY - heroTop) / H - 0.5) * 0.009);
+}, { passive: true });
+hero.addEventListener('pointerleave', () => scene.call('pointer', 0, 0));
+
+// the cold open ends early on any input; a worker can't see the page, so tell it
+if (cold && scene.worker) {
+  const mo = new MutationObserver(() => { if (coldOver()) { mo.disconnect(); scene.call('coldEnd'); } });
+  mo.observe(hero, { attributes: true, attributeFilter: ['class'] });
+  mo.observe(root, { attributes: true, attributeFilter: ['class'] });
+}
+scene.call('play', playing());
 })();

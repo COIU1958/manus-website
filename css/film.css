@@ -1,0 +1,405 @@
+/* ==========================================================================
+   Opus 5.5 v3 — film direction (js/film.js)
+   One night shift, filmed as one continuous shot: the yard comes up out of
+   black, section titles land like title cards, the Industries plates run as
+   a reel, the quote holds in letterbox and the night ends at first light over
+   Alton. Same palette, type, copy and section order as v2. Everything here
+   that moves is scoped to html.film, which js/film.js sets only when the
+   visitor has not asked for reduced motion.
+   ========================================================================== */
+
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --------------------------------------------------------------- the lens */
+.grain { will-change: transform; }
+.film .grain { animation: grain-shift 1s steps(1, end) infinite; }
+@keyframes grain-shift {
+  0% { transform: translate(0, 0); }
+  17% { transform: translate(-21px, 13px); }
+  33% { transform: translate(17px, -24px); }
+  50% { transform: translate(-9px, -11px); }
+  67% { transform: translate(26px, 19px); }
+  83% { transform: translate(-30px, 6px); }
+}
+.vignette {
+  position: fixed; inset: 0;
+  z-index: 79;
+  pointer-events: none;
+  background: radial-gradient(135% 105% at 50% 46%, transparent 60%, rgba(2, 5, 13, .4) 100%);
+}
+
+/* cinema bars: closed through the opening shot and while the quote holds */
+.letterbox {
+  --lb-h: min(12.5vh, 128px);
+  position: fixed; inset: 0;
+  z-index: 85;
+  pointer-events: none;
+}
+.letterbox i {
+  position: absolute; left: 0; right: 0;
+  height: var(--lb-h);
+  background: #02050b;
+  transform: scaleY(0);
+  transition: transform 1.15s cubic-bezier(.65, 0, .25, 1);
+}
+.letterbox i:first-child { top: 0; transform-origin: 50% 0; box-shadow: 0 1px 0 rgba(239, 42, 72, .0); }
+.letterbox i:last-child { bottom: 0; transform-origin: 50% 100%; }
+.lb-on .letterbox i { transform: scaleY(1); }
+.cold-open .letterbox i { animation: bars-open 3.3s cubic-bezier(.65, 0, .25, 1) both; }
+@keyframes bars-open { 0%, 52% { transform: scaleY(1); } 100% { transform: scaleY(0); } }
+@media (max-width: 620px) { .letterbox { --lb-h: 7vh; } }
+
+/* ----------------------------------------------------------- the cold open */
+.cold-veil {
+  position: absolute; inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: #02050b;
+  opacity: 0;
+}
+.cold-open .cold-veil { animation: veil-lift 2.9s cubic-bezier(.33, 0, .2, 1) both; }
+@keyframes veil-lift { 0%, 9% { opacity: 1; } 42% { opacity: .5; } 100% { opacity: 0; } }
+.cold-open .nav { animation: chrome-in 1.1s cubic-bezier(.2, .7, .2, 1) 2.25s backwards; }
+.cold-open .rail,
+.cold-open .timecode,
+.cold-open .hero__foot,
+.cold-open .progress-bar { animation: chrome-fade 1.2s ease 2.5s backwards; }
+@keyframes chrome-in { from { opacity: 0; transform: translateY(-12px); } }
+@keyframes chrome-fade { from { opacity: 0; } }
+
+/* rack focus: the headline goes soft as the camera pushes in on the crane. On its own
+   layer the blur, fade and lift are applied by the compositor instead of repainting the
+   text on every scrolled frame. */
+.film .hero__content { filter: blur(calc((1 - var(--fade, 1)) * 9px)); will-change: transform, opacity, filter; }
+
+/* the crimson rule under the yard is cut straight into the numbers */
+.film .grid-plane::before { transform-origin: 50% 0; transform: scaleY(0); transition: transform .9s cubic-bezier(.7, 0, .2, 1); }
+.film .stats__grid::before { transform: scaleX(0); transition: transform 1.6s cubic-bezier(.7, 0, .2, 1) .35s; }
+.film .stats.is-cut .grid-plane::before { transform: scaleY(1); }
+.film .stats.is-cut .stats__grid::before { transform: scaleX(1); }
+
+/* ------------------------------------------------------------- title cards */
+.section__title .ln { display: block; }
+.film .section__title .ln {
+  overflow: hidden;
+  padding: 0 .3em .09em 0;
+  margin-right: -.3em;
+}
+.film .section__title .ln__in { display: inline-block; transform: translate3d(0, 112%, 0); }
+.film .section__head.is-visible .ln__in {
+  transform: none;
+  transition: transform 1.15s cubic-bezier(.19, .8, .18, 1) calc(.12s + var(--i) * .13s);
+}
+.film .section__head.is-visible .ln__in em { animation: title-em 1.7s ease-out calc(.55s + var(--i) * .13s) backwards; }
+@keyframes title-em {
+  0% { color: #fff; text-shadow: 0 0 28px rgba(239, 42, 72, .95); }
+  100% { text-shadow: 0 0 22px transparent; }
+}
+/* tracking closes in like a title card where the title has room on one line */
+@media (min-width: 981px) {
+  .film :is(.about, .why, .industries, .contact) .section__title .ln__in { white-space: nowrap; letter-spacing: .3em; }
+  .film :is(.about, .why, .industries, .contact) .section__head.is-visible .ln__in {
+    letter-spacing: inherit;
+    transition:
+      transform 1.15s cubic-bezier(.19, .8, .18, 1) calc(.12s + var(--i) * .13s),
+      letter-spacing 1.8s cubic-bezier(.16, .84, .2, 1) calc(.12s + var(--i) * .13s);
+  }
+}
+
+/* drawing labels that decode into place */
+.dc { white-space: pre-wrap; }
+
+/* -------------------------------------------------------- chapter numerals */
+.section__head { isolation: isolate; }
+.chapter {
+  position: absolute;
+  right: -.03em; top: -.36em;
+  z-index: -1;
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: clamp(150px, 23vw, 370px);
+  line-height: .8;
+  letter-spacing: -.02em;
+  color: transparent;
+  -webkit-text-stroke: 1px rgba(160, 190, 232, .1);
+  pointer-events: none;
+  user-select: none;
+  transform: translate3d(0, var(--cy, 0px), 0);
+  transition: -webkit-text-stroke-color .9s;
+}
+.film .chapter { will-change: transform; }
+.film .chapter.is-live { -webkit-text-stroke-color: rgba(240, 89, 112, .26); }
+/* How We Work: under its held heading, where the left column is otherwise empty */
+.how .chapter { right: auto; left: -.04em; top: calc(100% + .12em); }
+/* Contact: the heading shares its column with the title block */
+@media (min-width: 1200px) { .contact__layout .chapter { font-size: clamp(130px, 13vw, 220px); top: -.5em; } }
+@media (max-width: 980px) {
+  .chapter { font-size: clamp(110px, 26vw, 210px); top: -.5em; }
+  .how .chapter { left: auto; right: -.03em; top: -.5em; }
+}
+/* phones: the numeral sits in the section's top margin, clear of the heading */
+@media (max-width: 620px) {
+  .chapter, .how .chapter { font-size: 27vw; top: -.78em; }
+}
+
+/* ------------------------------------------------------- timecode and rail */
+.timecode { display: none; }
+.film .timecode {
+  position: fixed;
+  right: clamp(14px, 2.4vw, 34px);
+  bottom: 30px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 9px;
+  letter-spacing: .16em;
+  color: #7d8daa;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.timecode b { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: rec 1.6s steps(1, end) infinite; }
+.timecode em { font-style: normal; color: var(--rose); }
+@keyframes rec { 50% { opacity: .2; } }
+@media (max-width: 1180px) { .film .timecode { display: none; } }
+
+/* ------------------------------------------------------------- the reticle */
+/* The crosshair is the system cursor, drawn from an image, so it moves with the hand at
+   hardware speed even while the page is busy. js/film.js adds the trailing bracket ring
+   and the labels (Call / Open / View / Go, and X/Y over the drawings). */
+html.has-cursor, html.has-cursor * {
+  cursor: url("../assets/cursor/crosshair.png") 11 11, crosshair !important;
+  cursor: -webkit-image-set(url("../assets/cursor/crosshair.png") 1x, url("../assets/cursor/crosshair@2x.png") 2x) 11 11, crosshair !important;
+  cursor: image-set(url("../assets/cursor/crosshair.png") 1x, url("../assets/cursor/crosshair@2x.png") 2x) 11 11, crosshair !important;
+}
+.cursor, .cursor-ring {
+  position: fixed; left: 0; top: 0;
+  z-index: 300;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .3s;
+}
+.cursor.is-on, .cursor-ring.is-on { opacity: 1; }
+.cursor { width: 0; height: 0; will-change: transform; }
+.cursor__label, .cursor__xy {
+  position: absolute;
+  white-space: nowrap;
+  font-size: 9px;
+  letter-spacing: .2em;
+  opacity: 0;
+  transition: opacity .25s, transform .35s var(--ease);
+}
+.cursor__label { left: 16px; top: 9px; color: #ff9aaa; transform: translateX(-4px); }
+.cursor__xy { left: 15px; top: -21px; color: #b6c4da; }
+.cursor.is-hover .cursor__label { opacity: 1; transform: none; }
+.cursor.is-canvas .cursor__xy { opacity: .85; }
+/* four corner brackets, each moved by transform: following the pointer or wrapping a
+   link never changes layout */
+.cursor-ring { --c: rgba(240, 89, 112, .75); width: 0; height: 0; }
+.cursor-ring i {
+  position: absolute; left: 0; top: 0;
+  width: 7px; height: 7px;
+  border: 0 solid var(--c);
+  will-change: transform;
+}
+.cursor-ring i:nth-child(1) { border-width: 1px 0 0 1px; }
+.cursor-ring i:nth-child(2) { border-width: 1px 1px 0 0; }
+.cursor-ring i:nth-child(3) { border-width: 0 0 1px 1px; }
+.cursor-ring i:nth-child(4) { border-width: 0 1px 1px 0; }
+.cursor-ring.is-on { opacity: .55; }
+.cursor-ring.is-hover { opacity: 1; --c: var(--rose); }
+
+/* soft light following the pointer across the framed figures: a fixed gradient moved by
+   transform (js/film.js), so it never repaints the drawing under it */
+.spot {
+  position: absolute; inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  overflow: hidden;
+  transition: opacity .55s var(--ease);
+}
+.spot > i {
+  position: absolute;
+  left: -380px; top: -380px;
+  width: 760px; height: 760px;
+  background: radial-gradient(circle closest-side, rgba(151, 182, 225, .1), rgba(151, 182, 225, .025) 45%, transparent 66%);
+}
+:hover > .spot { opacity: 1; }
+:hover > .spot > i { will-change: transform; }
+
+/* ------------------------------------------------------------------ stats */
+.odo-num { --lh: 1.04em; display: inline-flex; align-items: center; line-height: var(--lh); }
+.odo-num .odo { height: var(--lh); }
+.film .stat:not(.is-visible) .odo__strip { transform: translateY(0); }
+.film .stat.is-visible .odo__strip { transition: transform 1.9s cubic-bezier(.16, .74, .12, 1) calc(.15s + var(--d, 0s) + var(--i) * .09s); }
+.film .stat.is-visible .odo-num.is-zero { animation: zero-glow 1.6s ease-out 1.7s backwards; }
+@keyframes zero-glow { 0% { text-shadow: 0 0 0 transparent; } 30% { text-shadow: 0 0 26px rgba(255, 71, 102, .95); color: #ffd6dd; } 100% { text-shadow: 0 0 0 transparent; } }
+.stat__dots { display: grid; grid-template-columns: repeat(10, 5px); gap: 5px; margin-top: 4px; }
+.stat__dots i { display: block; width: 5px; height: 5px; background: rgba(240, 89, 112, .82); }
+.film .stat:not(.is-visible) .stat__dots i { background: rgba(160, 190, 232, .16); }
+.film .stat.is-visible .stat__dots i { animation: dot-on .55s ease-out calc(.7s + var(--k) * 26ms) backwards; }
+@keyframes dot-on {
+  0% { background: rgba(160, 190, 232, .16); }
+  45% { background: #fff; box-shadow: 0 0 9px var(--rose); }
+  100% { background: rgba(240, 89, 112, .82); }
+}
+
+/* ------------------------------------------------------------------ about */
+mark.ink { background: none; color: inherit; }
+.film mark.ink {
+  background: linear-gradient(var(--rose), var(--rose)) 0 100% / 0 1px no-repeat;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding-bottom: 1px;
+  transition: background-size 1.3s cubic-bezier(.7, 0, .2, 1), color .9s;
+}
+.film mark.ink.is-inked { background-size: 100% 1px; color: var(--text); }
+.film .portrait img {
+  transform: scale(calc(1.05 + .08 * var(--p, 0))) translate3d(0, calc((var(--p, 0) - .5) * -2.4%), 0);
+  will-change: transform;
+}
+@media (min-width: 981px) { .film .about__visual { position: sticky; top: 17vh; } }
+
+/* ---------------------------------------------------------------- why ciu */
+/* The tilt is set per pointer frame on the card. Registered as non-inherited, these
+   properties restyle the card alone, not the hundreds of paths in its drawing. */
+@property --rx { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@property --ry { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@property --lift { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.film .why__grid { perspective: 1600px; }
+.film .pillar.reveal {
+  transform-origin: 50% 100%;
+  transition:
+    opacity .9s var(--ease) calc(var(--d, 0s) * 1.7),
+    transform 1.3s cubic-bezier(.16, .84, .24, 1) calc(var(--d, 0s) * 1.7),
+    border-color .4s, background .4s;
+}
+.film .pillar.reveal:not(.is-visible) { transform: translate3d(0, 90px, -80px) rotateX(30deg); }
+.film .why .pillar.is-settled {
+  transform: translateY(var(--lift, 0px)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform .55s cubic-bezier(.2, .7, .2, 1), border-color .4s, background .4s;
+}
+.film .why .pillar.is-settled:hover { --lift: -6px; }
+.film .pillar__icon path { transition: transform .7s cubic-bezier(.2, .7, .2, 1), opacity .5s; }
+.film .pillar.is-settled:hover .pillar__icon :is(.signal, .face--accent) { transform: translateY(-6px); }
+.film .pillar.is-settled:hover .pillar__icon .face:not(.face--accent) { transform: translateY(2.5px); }
+.film .pillar.is-settled:hover .pillar__icon .faint { transform: translate(-3px, 3px); }
+.film .pillar.is-settled:hover .pillar__icon .hidden { opacity: .85; }
+
+/* ------------------------------------------------------- industries: reel */
+@supports (overflow: clip) {
+  .film .industries, .film .quote { overflow: clip; }
+}
+.trades__prog {
+  position: absolute; left: 0; bottom: -1px;
+  width: 100%; height: 1px;
+  background: #fff;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.film .reel.is-auto.is-rolling .trades__menu button[aria-pressed=true] .trades__prog { opacity: .85; animation: prog 7s linear both; }
+.film .reel.is-auto .trades:is(:hover, :focus-within) .trades__prog { animation-play-state: paused; }
+@keyframes prog { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.trades__ghost {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  clip-path: inset(0 0 0 100%);
+}
+.trades__scan {
+  position: absolute; top: 0; bottom: 0; left: 0;
+  width: 2px; margin-left: -1px;
+  z-index: 2;
+  background: #ff8596;
+  box-shadow: 0 0 18px 2px rgba(239, 42, 72, .75), 0 0 60px 6px rgba(239, 42, 72, .25);
+  opacity: 0;
+  pointer-events: none;
+}
+.film .trades__plate figcaption.is-new { animation: caption-in .8s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes caption-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(-4px -4px -4px -4px); } }
+
+/* -------------------------------------------------- how we work: the track */
+.how__track { position: relative; }
+.how__lamp { display: none; }
+.film .how__list::before,
+.film .how__list::after { left: -8px; width: 17px; }
+.film .how__list::before {
+  background:
+    linear-gradient(rgba(203, 220, 245, .24), rgba(203, 220, 245, .24)) 4px 0 / 1px 100% no-repeat,
+    linear-gradient(rgba(203, 220, 245, .24), rgba(203, 220, 245, .24)) 12px 0 / 1px 100% no-repeat,
+    repeating-linear-gradient(180deg, rgba(160, 190, 232, .17) 0 1px, transparent 1px 12px);
+}
+.film .how__list::after {
+  background:
+    linear-gradient(var(--accent), var(--accent)) 4px 0 / 1px 100% no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 12px 0 / 1px 100% no-repeat;
+  box-shadow: none;
+  filter: drop-shadow(0 0 3px rgba(240, 73, 100, .65));
+}
+.film .how__lamp {
+  display: block;
+  position: absolute; left: .5px;
+  top: calc(var(--d, 0) * 100%);
+  width: 0; height: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: var(--lamp, 0);
+  transition: opacity .45s;
+}
+.film .how__lamp::before {
+  content: "";
+  position: absolute; left: -64px; top: -64px;
+  width: 128px; height: 128px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 2.5px, rgba(255, 130, 150, .6) 3.5px, rgba(239, 42, 72, .2) 22px, transparent 64px);
+}
+.film .how__lamp::after {
+  content: "";
+  position: absolute; left: -30px; top: 2px;
+  width: 60px; height: 190px;
+  background: linear-gradient(rgba(255, 160, 175, .26), rgba(255, 120, 140, .06) 60%, transparent);
+  clip-path: polygon(45% 0, 55% 0, 100% 100%, 0 100%);
+}
+.film .how__item.passed::before { animation: signal 1.1s ease-out; }
+@keyframes signal {
+  0% { box-shadow: 0 0 0 0 rgba(255, 71, 102, .9), 0 0 15px #ff476688; }
+  100% { box-shadow: 0 0 0 16px rgba(255, 71, 102, 0), 0 0 15px #ff476688; }
+}
+
+/* --------------------------------------------------- the quote: held shot */
+.quote__stage { position: static; }
+.film .quote.is-held { height: 190vh; padding: 0; }
+.film .quote.is-held .quote__stage {
+  position: sticky; top: 0;
+  height: 100vh; height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 0 var(--pad-x);
+  overflow: hidden;
+}
+.film .quote.is-held .quote__inner { width: 100%; }
+.film .quote.is-held .w { opacity: clamp(.13, calc((var(--q, 1) * 1.16 - var(--k)) * 9), 1); transition: opacity .3s linear; }
+.film .quote.is-held .quote__flag { opacity: calc(.1 + .14 * var(--q, 1)); }
+.film .quote.is-held cite { display: inline-block; opacity: 0; transform: translateY(8px); transition: opacity .9s, transform .9s var(--ease); }
+.film .quote.is-said cite { opacity: 1; transform: none; }
+@media (max-width: 620px) { .film .quote.is-held { height: 170vh; } }
+
+/* ----------------------------------------------------------- still frames */
+@media (prefers-reduced-motion: reduce) {
+  .letterbox, .cold-veil, .cursor, .cursor-ring { display: none; }
+  .section__title .ln__in { transform: none !important; letter-spacing: inherit !important; }
+}

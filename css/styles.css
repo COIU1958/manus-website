@@ -75,7 +75,9 @@ a { color: inherit; text-decoration: none; }
 .progress-bar span {
   display: block;
   height: 100%;
-  width: 0;
+  width: 100%;
+  transform: scaleX(0);   /* js/main.js scales it: compositor-only, no layout */
+  transform-origin: 0 50%;
   background: var(--accent);
   box-shadow: 0 0 12px rgba(239, 42, 72, 0.55);
 }
@@ -281,7 +283,10 @@ a { color: inherit; text-decoration: none; }
   width: 100%;
   height: 100%;
   display: block;
+  transition: opacity .45s ease-out;
 }
+/* the yard renders in a worker (js/hero-scene.js); fade it in on its first frame */
+#scene.is-pending { opacity: 0; }
 
 .hero-veil {
   position: absolute;
@@ -310,77 +315,6 @@ a { color: inherit; text-decoration: none; }
   top: 44%;
   transform: translateY(-55%);
   width: min(600px, 46vw);
-}
-
-/* with the big headline removed, the eyebrow is the hero's lead line */
-.hero__eyebrow {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: clamp(17px, 1.8vw, 23px);
-  letter-spacing: 0.38em;
-  line-height: 1.5;
-  text-transform: uppercase;
-  color: var(--accent);
-  margin-bottom: 26px;
-}
-
-.hero__title {
-  font-family: var(--font-display);
-  font-weight: 300;
-  font-size: clamp(40px, 4.6vw, 74px);
-  line-height: 1.06;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  color: var(--text);
-  margin-bottom: 30px;
-}
-.hero__line { position: relative; display: block; white-space: nowrap; }
-
-/* per-letter stagger (spans injected by JS) */
-.hero__line .lt {
-  display: inline-block;
-  opacity: 0;
-  transform: translateY(0.32em);
-  filter: blur(7px);
-  transition:
-    opacity 0.7s var(--ease) var(--dl, 0s),
-    transform 0.8s var(--ease) var(--dl, 0s),
-    filter 0.8s var(--ease) var(--dl, 0s);
-}
-.hero--in .hero__line .lt { opacity: 1; transform: translateY(0); filter: blur(0); }
-
-/* glitch pass (class toggled by JS every few seconds) */
-.hero__line::before,
-.hero__line::after {
-  content: attr(data-text);
-  position: absolute;
-  inset: 0;
-  display: none;
-  pointer-events: none;
-}
-.is-glitching .hero__line::before {
-  display: block;
-  color: var(--accent);
-  opacity: 0.75;
-  animation: glitch-a 0.36s steps(2, end) both;
-}
-.is-glitching .hero__line::after {
-  display: block;
-  color: #7db9ff;
-  opacity: 0.55;
-  animation: glitch-b 0.36s steps(2, end) both;
-}
-@keyframes glitch-a {
-  0%   { transform: translate(3px, 0);  clip-path: inset(8% 0 76% 0); }
-  34%  { transform: translate(-4px, 0); clip-path: inset(52% 0 30% 0); }
-  66%  { transform: translate(2px, 0);  clip-path: inset(78% 0 4% 0); }
-  100% { transform: translate(0, 0);    clip-path: inset(40% 0 48% 0); }
-}
-@keyframes glitch-b {
-  0%   { transform: translate(-3px, 0); clip-path: inset(64% 0 22% 0); }
-  34%  { transform: translate(3px, 0);  clip-path: inset(10% 0 72% 0); }
-  66%  { transform: translate(-2px, 0); clip-path: inset(36% 0 52% 0); }
-  100% { transform: translate(0, 0);    clip-path: inset(82% 0 6% 0); }
 }
 
 .hero__sub {
@@ -426,82 +360,6 @@ a { color: inherit; text-decoration: none; }
   0% { transform: translateX(0); opacity: 1; }
   60% { transform: translateX(26px); opacity: 0.2; }
   100% { transform: translateX(0); opacity: 1; }
-}
-
-/* --- hero SVG animations --- */
-.train { animation: train-run 38s linear infinite; }
-@keyframes train-run {
-  from { transform: translateX(-920px); }
-  to   { transform: translateX(1720px); }
-}
-
-.truck { will-change: transform; }
-.truck-a { animation: truck-east 21s linear infinite; }
-.truck-b { animation: truck-east 27s linear infinite; animation-delay: -9s; }
-.truck-c { animation: truck-west 24s linear infinite; animation-delay: -5s; }
-.truck-d { animation: truck-west 31s linear infinite; animation-delay: -15s; }
-@keyframes truck-east {
-  from { transform: translateX(-150px); }
-  to   { transform: translateX(1720px); }
-}
-@keyframes truck-west {
-  from { transform: translateX(1720px); }
-  to   { transform: translateX(-170px); }
-}
-
-/* hoist: cables stretch from the trolley while the load descends, in sync */
-.crane-cable {
-  transform-box: fill-box;
-  transform-origin: top center;
-  animation: hoist-cable 9s var(--ease) infinite;
-}
-.crane-load { animation: hoist-load 9s var(--ease) infinite; }
-@keyframes hoist-cable {
-  0%, 12%  { transform: scaleY(0.42); }
-  42%, 62% { transform: scaleY(1); }
-  92%, 100% { transform: scaleY(0.42); }
-}
-@keyframes hoist-load {
-  0%, 12%  { transform: translateY(-48.7px); }
-  42%, 62% { transform: translateY(0); }
-  92%, 100% { transform: translateY(-48.7px); }
-}
-
-.crane-glow { filter: drop-shadow(0 0 6px rgba(239, 42, 72, 0.45)); }
-
-.beacon-lamp { animation: beacon 2.4s ease-in-out infinite; }
-.beacon-lamp--2 { animation-delay: 1.2s; }
-@keyframes beacon { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
-
-.signal-lamp { animation: signal 1.6s steps(1) infinite; }
-.signal-lamp--2 { animation-delay: 0.8s; }
-@keyframes signal { 0%, 100% { opacity: 1; } 50% { opacity: 0.12; } }
-
-.lamppulse { animation: lamp-pulse 3.4s ease-in-out infinite; }
-@keyframes lamp-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
-
-.dockglow { animation: dock-glow 4.2s ease-in-out infinite; }
-.dockglow--2 { animation-delay: 1.3s; }
-.dockglow--3 { animation-delay: 2.6s; }
-@keyframes dock-glow { 0%, 100% { opacity: 0.08; } 50% { opacity: 0.3; } }
-
-.flicker { animation: flicker 11s steps(1) infinite; }
-@keyframes flicker {
-  0%, 100% { opacity: 1; }
-  63% { opacity: 1; } 63.6% { opacity: 0.55; } 64.2% { opacity: 1; }
-  87% { opacity: 1; } 87.4% { opacity: 0.6; } 88% { opacity: 1; }
-}
-
-.node-pulse,
-.kp-pulse {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: node-pulse 2.6s var(--ease) infinite;
-}
-.node-pulse--2 { animation-delay: 1.3s; }
-@keyframes node-pulse {
-  0% { transform: scale(0.3); opacity: 0.9; }
-  80%, 100% { transform: scale(1.5); opacity: 0; }
 }
 
 /* ==========================================================================
@@ -587,7 +445,7 @@ a { color: inherit; text-decoration: none; }
   transition:
     opacity 0.8s var(--ease) var(--d, 0s),
     transform 0.8s var(--ease) var(--d, 0s);
-  will-change: opacity, transform;
+
 }
 .reveal.is-visible { opacity: 1; transform: translateY(0); }
 
@@ -678,16 +536,9 @@ a { color: inherit; text-decoration: none; }
 .about__frame {
   padding: 14px;
   border: 1px solid var(--line);
-  background: var(--ink-2);
+  background-color: var(--ink-2);
   --ck: rgba(239, 42, 72, 0.55);
 }
-.about__frame img {
-  width: 100%;
-  filter: grayscale(1) brightness(0.88) contrast(1.06);
-  opacity: 0.92;
-  transition: filter 0.6s var(--ease), opacity 0.6s;
-}
-.about__visual:hover .about__frame img { filter: grayscale(0.25) brightness(0.96) contrast(1.02); opacity: 1; }
 .about__visual figcaption {
   margin-top: 14px;
   font-size: 10px;
@@ -698,13 +549,7 @@ a { color: inherit; text-decoration: none; }
    WHY — pillars
    ========================================================================== */
 .why { position: relative; background: var(--ink-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.why__net {
-  position: absolute;
-  top: 0; left: 0;
-  width: 100%; height: 200px;
-  pointer-events: none;
-  opacity: 0.8;
-}
+
 
 .why__grid {
   display: grid;
@@ -758,45 +603,6 @@ a { color: inherit; text-decoration: none; }
 .pillar p { font-size: 14.5px; color: var(--text-dim); }
 
 /* ==========================================================================
-   INDUSTRIES — marquee
-   ========================================================================== */
-.industries { padding: clamp(90px, 11vw, 150px) 0; overflow: hidden; }
-.industries .section__head { padding: 0 var(--pad-x); }
-
-.marquee {
-  border-top: 1px solid var(--line);
-  padding: 26px 0;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.marquee:last-child { border-bottom: 1px solid var(--line); }
-
-.marquee__track {
-  display: inline-flex;
-  align-items: center;
-  gap: 44px;
-  padding-right: 44px;
-  width: max-content;
-  animation: marquee 30s linear infinite;
-}
-.marquee--reverse .marquee__track { animation: marquee-rev 36s linear infinite; }
-.marquee:hover .marquee__track { animation-play-state: paused; }
-
-.marquee__track span {
-  font-family: var(--font-display);
-  font-weight: 300;
-  font-size: clamp(22px, 2.6vw, 34px);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--text);
-}
-.marquee--reverse .marquee__track span { font-size: clamp(14px, 1.6vw, 18px); color: var(--text-faint); }
-.marquee__track i { font-style: normal; color: var(--accent); font-size: 12px; }
-
-@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-@keyframes marquee-rev { from { transform: translateX(-50%); } to { transform: translateX(0); } }
-
-/* ==========================================================================
    HOW WE WORK
    ========================================================================== */
 .how { background: var(--ink-2); border-top: 1px solid var(--line); }
@@ -839,15 +645,7 @@ a { color: inherit; text-decoration: none; }
 /* ==========================================================================
    QUOTE
    ========================================================================== */
-.quote {
-  position: relative;
-  padding: clamp(90px, 11vw, 140px) var(--pad-x);
-  background:
-    linear-gradient(rgba(8, 17, 32, 0.93), rgba(8, 17, 32, 0.96)),
-    url("../assets/flag-bg.webp") center / cover no-repeat;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
+.quote { position:relative; overflow:hidden; padding:clamp(90px,11vw,148px) var(--pad-x); background:var(--ink); border-block:1px solid var(--line); }
 .quote__inner { max-width: 880px; margin: 0 auto; text-align: center; position: relative; }
 .quote__mark {
   display: block;
@@ -870,35 +668,7 @@ a { color: inherit; text-decoration: none; }
 /* ==========================================================================
    CONTACT
    ========================================================================== */
-.contact__grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 18px;
-  margin-bottom: 54px;
-}
-.contact-card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 30px 26px 26px;
-  background: var(--ink-2);
-  border: 1px solid var(--line);
-  --ck: transparent;
-  transition: transform 0.4s var(--ease), border-color 0.4s;
-}
-.contact-card:hover { transform: translateY(-5px); border-color: rgba(239, 42, 72, 0.3); --ck: var(--accent); }
-.contact-card__label { font-size: 10px; color: var(--accent-dim); }
-.contact-card__value {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: 19px;
-  letter-spacing: 0.08em;
-  line-height: 1.4;
-  color: var(--text);
-}
-.contact-card__hint { font-size: 9.5px; color: var(--text-faint); margin-top: auto; }
-
-.contact__cta { text-align: center; }
+/* the contact section lives in css/contact.css */
 
 /* ==========================================================================
    FOOTER
@@ -954,53 +724,6 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* ==========================================================================
-   CUSTOM CURSOR (fine pointers only; enabled via html.has-cursor from JS)
-   ========================================================================== */
-.cursor { display: none; }
-
-@media (pointer: fine) {
-  html.has-cursor body,
-  html.has-cursor a,
-  html.has-cursor button { cursor: none; }
-
-  html.has-cursor .cursor {
-    display: block;
-    position: fixed;
-    top: 0; left: 0;
-    z-index: 999;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.3s;
-  }
-  html.has-cursor .cursor.is-active { opacity: 1; }
-
-  .cursor__dot {
-    position: fixed;
-    top: 0; left: 0;
-    width: 5px; height: 5px;
-    margin: -2.5px 0 0 -2.5px;
-    border-radius: 50%;
-    background: var(--accent);
-    will-change: transform;
-  }
-  .cursor__ring {
-    position: fixed;
-    top: 0; left: 0;
-    width: 38px; height: 38px;
-    margin: -19px 0 0 -19px;
-    border-radius: 50%;
-    border: 1.5px solid rgba(238, 241, 247, 0.4);
-    will-change: transform;
-    /* transform is driven per-frame from JS (position + hover scale) —
-       transitioning it here makes the ring lag a full beat behind */
-    transition: border-color 0.25s;
-  }
-  .cursor.is-hover .cursor__ring {
-    border-color: var(--accent);
-  }
-}
-
-/* ==========================================================================
    RESPONSIVE
    ========================================================================== */
 @media (max-width: 1439px) {
@@ -1025,9 +748,6 @@ a { color: inherit; text-decoration: none; }
     top: 40%;
     width: min(560px, calc(100vw - 2 * var(--pad-x)));
   }
-  .hero__title { font-size: clamp(34px, 8.4vw, 54px); }
-  .hero__infra { height: 34vh; opacity: 0.85; bottom: 6vh; }
-  .hero__net { bottom: 6vh; }
   .hero__vignette {
     background:
       linear-gradient(180deg, rgba(8, 17, 32, 0.9) 0%, rgba(8, 17, 32, 0.55) 45%, rgba(8, 17, 32, 0.1) 75%);
@@ -1040,17 +760,12 @@ a { color: inherit; text-decoration: none; }
 
   .about__grid { grid-template-columns: 1fr; }
   .why__grid { grid-template-columns: repeat(2, 1fr); }
-  .contact__grid { grid-template-columns: repeat(2, 1fr); }
   .footer__top { grid-template-columns: 1fr; gap: 36px; }
 }
 
 @media (max-width: 620px) {
-  .hero__sub br { display: none; }
-  .hero__foot span:last-child { display: none; }
-  .hero__net { opacity: 0.45; }
-  .svg-label { display: none; }
+  .hero__foot > span:last-child { display: none; }
   .why__grid { grid-template-columns: 1fr; }
-  .contact__grid { grid-template-columns: 1fr; }
   .how__item { grid-template-columns: 1fr; gap: 8px; }
   .stats__grid { grid-template-columns: 1fr 1fr; }
   .stat { padding: 26px 18px; }
@@ -1061,15 +776,11 @@ a { color: inherit; text-decoration: none; }
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .train, .truck, .crane-cable, .crane-load,
-  .beacon-lamp, .signal-lamp, .lamppulse, .dockglow, .flicker,
-  .node-pulse, .kp-pulse, .marquee__track, .hero__scroll-line {
+  .hero__scroll-line {
     animation: none !important;
   }
   .enter { animation: none; opacity: 1; }
   .reveal { opacity: 1; transform: none; transition: none; }
-  .hero__line .lt { opacity: 1; transform: none; filter: none; transition: none; }
-  .hero__line::before, .hero__line::after { display: none !important; }
 }
 
 /* Moonlit yard — a quiet editorial column above a materially richer scene. */
