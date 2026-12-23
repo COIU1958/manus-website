@@ -1,4 +1,125 @@
+# v8 — Section 03 stays wireframe, and the people are rebuilt (December 22, 2026)
+
+Copied from `v7`, which is unchanged. Only section 03 differs. `index.html` is byte-identical, so no copy changed. Static files only: no libraries, images, build step, server code or outside requests.
+
+## What changed
+
+- **No more wireframe-to-realism transition.** Each scene is a line drawing from its first frame to its last. Changing scenes is a plain fade of about 0.7 seconds.
+- **The lit look is gone.** Shadows, light shafts, depth of field and solid materials are removed. Surfaces only hide the lines behind them. Light shows as brighter, warmer lines near its source, for example around the molten steel and the welding arc.
+- **Colour.** Ice blue to deep blue for most things, crimson for the accents, amber only for lights and hot metal. The boxcar's paint line now turns blue lines crimson.
+- **New people.** Real proportions, faces, hands and work clothes (hard hats, hi-vis vests, harnesses, foundry coats, welding hood, aprons), drawn with contour lines that wrap each limb the way a 3D wireframe does. Shoulders, elbows and knees bend smoothly, and hands close on what they hold.
+- **Poses.** Every worker was re-posed. The two ironworkers now wait on one knee and reach once the beam arrives.
+
+## Files
+
+- `js/sets/people.js` (new) — the people. `js/sets/render.js` (rewritten) — the wireframe renderer. `js/sets/engine.js` — modelling kit, with the old figures removed. `js/sets/props.js` — outfits and shared props.
+- `js/industries.js` — the fade, and loading `people.js`. `js/film.js` — one comment.
+- In the scene files, `st.look` and `st.env` have new fields; `st.cam` and `st.frame` work as before.
+
+## Checks
+
+Chromium: 1440 x 900, 768 x 1024 and 375 x 812; reduced motion; WebGL2 missing (falls back to the v6 drawings); no HDR support; lost graphics context; rapid switching. WebKit (Safari's engine), opened from disk at 1440 x 900 and 390 x 844. 60 fps in Chromium on this Mac, no console errors, no horizontal overflow. Not tested on a physical phone, an older or low-power computer, or Firefox.
+
+The notes below are v7's. Where they describe lit scenes, the arrival or the figures, see above.
+
+---
+
+# v7 — Section 03, Industries: six lit film sets (December 22, 2026)
+
+Copied from `CIU website` (v6), which is unchanged. Only section 03 differs. `index.html` is byte-identical, so no copy changed, and none of the new scenes contains lettering.
+
+The six isometric drawings are replaced by six 3D sets, modelled in metres and rendered live with WebGL2: real shadows, floor reflections, light shafts, depth of field, bloom. Static files only: plain JavaScript that runs in the browser, with no libraries, image files, build step, server code or outside requests.
+
+## The scenes
+
+1. **Warehousing & Distribution** — a high-bay aisle. The lamps are on motion sensors and come up over a crimson forklift as it brings a load out; a picker scans an order in the foreground.
+2. **Manufacturing Plants** — a foundry pour. The molten steel is the main light. One worker on the skimmer, one on the tilt wheel, one on the crane pendant. (v6 showed a carton press line.)
+3. **Building & Construction Trades** — high steel at blue hour. Three ironworkers land a crimson beam, with the lit city, the river and the Arch behind.
+4. **Rail-Car Restoration** — one boxcar, rust to primer to fresh crimson. The paint line advances behind the painter's gun while a welder mends the sill.
+5. **Grocery Store Employees** — a produce clerk builds the apple display; the checkout scans behind him.
+6. **Transportation** — a tracking shot of a semi crossing the Clark Bridge after rain, the same bridge as the hero.
+
+**Arrival.** Each plate appears as a blueprint, then a crimson front lights it outward from the work. It leaves the same way. The camera drifts and answers the pointer slightly.
+
+These are illustrations, not engineering models. The places are invented apart from the Clark Bridge and the Arch, which are simplified.
+
+## Other changes in the section
+
+- The stage is about 12% wider at 1440 px and is now 3:2 (6:5 on phones).
+- Plates advance every 10 seconds instead of 7, so each scene has time to play.
+
+## Files
+
+- `js/industries.js` — menu, clock, camera, quality steps. Loads the rest only when the section is near.
+- `js/sets/engine.js` — modelling kit and the worker figures. `js/sets/render.js` — materials, lighting, camera. `js/sets/props.js` — shared props and outfits.
+- `js/sets/warehouse.js`, `foundry.js`, `steel.js`, `railcar.js`, `market.js`, `bridge.js` — one file per scene. `st.cam` frames the shot, `st.frame` moves it, `st.look` grades it.
+- `js/industries-flat.js` — the v6 drawings, used only where WebGL2 can't run.
+- Small edits in `js/film.js`, `css/film.css`, `css/cinema.css`.
+
+The new scene code is about 69 KB compressed in total and is not part of the first page load. Open `index.html?debug` for `window.SETS_DEBUG`.
+
+## Behaviour
+
+- Reduced motion: one lit still per plate, changed by click or keys.
+- Slower machines: resolution and effects step down by themselves (four levels), then the frame rate halves.
+- Rendering stops when the section is off screen or the tab is hidden, and recovers if the browser drops the graphics context.
+
+## Checks
+
+Chromium and WebKit (Safari's engine), served and opened from disk; 1440 x 900, 820 x 1180, 390 x 844; reduced motion; WebGL2 missing; WebGL2 failing part-way; lost graphics context; rapid switching. 60 fps at 1440 x 900 on an M5 Max, no console errors, no horizontal overflow. Not tested on a physical phone, an older or low-power computer, or Firefox.
+
+The notes below are v6's. Where they describe the Industries plates, see above.
+
+---
+
+# v6 — Clark Bridge and the Mississippi in the living hero (December 22, 2026)
+
+Built from `Opus 5.5 v4`, which is unchanged. The only file that differs from v4 is `js/hero-scene.js` (plus this README). Copy, layout, styles and every other section are the same.
+
+## What changed
+
+- **The mountains are gone.** In their place: the Mississippi behind the yard, the low wooded Missouri shore, and the Clark Bridge (US 67, Alton), drawn in the same Canvas 2D wireframe as the yard. No images or libraries were added.
+- **Clark Bridge.** Modelled in metres: 756 ft main span, 108 ft deck on thin edge girders, two slim single pylons in the median with flared saddle heads, 44 stays (eleven a side per pylon, in two leaning planes), haunched pylon piers, twin-column approach piers, and an Illinois approach that curves over the end of the yard. At night the pylons are washed in gold, the stays fade from pale yellow to the yard's cool steel, red beacons pulse on the caps, lamps run along the deck and US 67 traffic crosses.
+- **The river.** Current lines slide downstream, a broken moon path follows the real moon phase, and the pylons and deck lamps reflect in the water. A tow works down the channel and under the main span, then another follows (see below).
+- **The tow (rebuilt later on December 22).** Nine jumbo hopper barges lashed three wide and three long, and a line-haul towboat pushing them, modelled in metres as shaded, hidden-line meshes. Barges are 195 x 35 x 12 ft loaded to 9 ft, so they ride with 3 ft of side showing: raked bows on the lead barges, square ends behind, bracketed coamings, and eight arched, ribbed covers that telescope over one another (one barge is crimson). Timberheads, ratchet wires, face wires, jackstaffs and two deckhands with a flashlight are there too. The towboat has push knees, three stepped decks with rails and lit cabins, a glazed pilothouse, twin banded stacks, turning radars and a skiff. Running lights follow Inland Rule 24 for the Western Rivers: two amber towing lights from astern, a sidelight from ahead. The tow leaves a dark reflection, lamplight, a bow wave and a wheel wash. Rib and rail detail comes and goes with size on screen, so it stays clean on phones. Code: `buildBarge()`, `buildTowboat()`, `drawTow()`, `drawTowWater()`; `BR_VIEW.*.channel` and `.tow` set its line across the river and its scale. The earlier scene is in `versions/2026-12-22-before-tow-rebuild/`.
+- **Framing.** The bridge fills the open left side of the hero, opposite the headline. As the page scrolls, the crimson gantry frames it. The moon now hangs over the main span. Phones and portrait tablets use a smaller bridge turned slightly so both pylons fit under the buttons, and the scene sits 3.5% lower there.
+- **Cold open.** Deck lamps run out along the bridge after the yard lights, then the pylons warm to gold.
+
+## Where the shape comes from
+
+Published figures: [Structurae](https://structurae.net/en/structures/clark-bridge), [Modern Steel Construction, October 1996](https://www.aisc.org/globalassets/modern-steel/archives/1996/10/1996v10_clark.pdf), [NOVA, "Super Bridge"](https://dipsy.pbs.org/wgbh/nova/transcripts/2416bridge.html), [Rivers and Routes](https://riversandroutes.com/directory/clark-bridge). Barge figures: [Jeffboat specification, Maritime Reporter, October 1977](https://magazines.marinelink.com/Magazines/MaritimeReporter/19771015/page/9). Lights: [33 CFR 83.24](https://www.law.cornell.edu/cfr/text/33/83.24). Shape, colour and lighting were studied from the photographs in [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Clark_Bridge_(U.S._Route_67)); none are used on the site.
+
+- Pylon height: Structurae lists 86.3 m above the deck. Side-on photographs agree with the other sources' roughly 250 ft (76 m) above the river, so that is what is drawn.
+- Side spans (about 300 ft) are scaled from photographs. The river is drawn somewhat narrower than life. This is an illustration, not an engineering model, and the yard itself is still invented.
+
+## Tuning
+
+In `js/hero-scene.js`: `BR_VIEW` places, scales and turns the bridge (`wide` and `compact`), `RIVER` sets the banks, `MOON` the moon. Open `index.html?debug` for `window.TUNE` (`TUNE.bridge`, `TUNE.river`, `TUNE.tow`), and `?moon=0.5` to force a full moon.
+
+## Checks
+
+1440 x 900, 1920 x 1080, 2560 x 1080, 1280 x 640, 1200 x 800, 1024 x 1366, 820 x 1180, 844 x 390, 390 x 844 and 360 x 740; scroll start, middle and end on desktop and phone; cold open; reduced motion (still frame); ten simulated minutes. No console errors, no horizontal overflow. The first v6 cost roughly 10-25% more per frame than v4 in one test; the rebuilt tow adds about 12% to that (software rendering, no GPU, noisy timings). It still renders in its worker.
+
+The notes below are v4's. Where they mention mountains or "the range behind", see above.
+
+---
+
 # Opus 5.5 v4 — CIU website
+
+## Website of the Year polish pass (December 19, 2026)
+
+Visual, interaction, and layout-craft pass preserving 100% of existing copy verbatim (`index.html` is untouched). Pre-pass files are snapshotted in `versions/2026-12-19-before-soty-pass/`.
+
+- **Right-rail architectural gutter & top navigation (`css/styles.css`, `js/main.js`).** Added a dedicated desktop right gutter (`--pad-r`) and tightened the right-edge chapter rail so markers `01–05` never collide with About, Why CIU, Industries, How We Work, or Contact content. Restored the crimson `01–05` nav prefixes down to `1280px`, locked the brand wordmark to two balanced lines, synchronized active-chapter underlines across `.nav__links`, added scroll-margin offsets for anchor links, and refined scrolled glassmorphism.
+- **Reticle cursor & tactile controls (`js/film.js`, `css/film.css`, `css/styles.css`).** Fixed stuck `VIEW` / `CALL` cursor labels by re-hit-testing under the pointer on scroll and fading the idle reticle cleanly; upgraded `.cursor__label` and `.cursor__xy` into high-contrast telemetry pills; suppressed clashing outer brackets on full-cell framed controls (`.sheet__call`, `.trades__menu button`); added architectural specular bevels, directional fill sweeps, and subtle GPU-composited magnetic pull on `.btn`, `.nav__call`, and `.sheet__orb`.
+- **Hero choreography & approach (`css/styles.css`, `css/cinema.css`, `css/film.css`, `js/hero-scene.js`).** Tightened entrance timing so cold-open settles in ~2.5 s (and repeat visits in ~1.0 s), layered an asymmetric radial scrim behind the editorial column for crisp subhead contrast over bright wireframes, and tightened `.approach` travel (`70svh`) and rack-focus dissolve into `#numbers`.
+- **Stats & About interactive Blueprint X-Ray (`css/cinema.css`, `css/film.css`, `js/film.js`).** Increased stat numeral gravitas, added hover column wash and snappier odometers (`1.25 s`), integrated the About portrait with a nocturnal vignette, tightened caption decoders, and turned `FIG. 01` into a pointer-tracked Blueprint X-Ray laser scanner once the initial reveal completes.
+- **Why CIU, Industries & How We Work (`css/cinema.css`, `css/film.css`, `js/main.js`, `js/film.js`, `js/industries.js`).** Added drafting corners, divider rules, enlarged isometric stages, and GPU border-rim tracking on `.pillar` cards; fitted all 6 Industries rows cleanly onto 1 line with active crimson wash, synced 7 s progress resets, restrained 3D plate micro-tilt, and subtle floor crosshairs + bay light motes; added active headlamp step illumination (`.is-current`), faded track ends, and scroll-filled sticky `04` watermark in How We Work.
+- **Quote, Contact radar table & Footer (`css/cinema.css`, `css/contact.css`, `css/film.css`, `js/contact-map.js`, `serve.js`).** Added a center focus vignette and scroll-drawn crimson/slate framing rules on the Quote; added concentric blueprint range rings and a rotating radar sweep around Alton HQ on the Contact canvas; kept `3002 Homer M Adams Pkwy` on one line, balanced the phone cell, raised crimson hover label contrast to `#fff`, centered the `05` chapter mark, and framed the Signoff diamond and blueprint-grid Footer. Added `.woff2` MIME type to `serve.js`.
+
+Verified at `1440 × 900` across all sections and interactive states with zero console errors, zero failed requests, zero horizontal overflow, and 100% verbatim copy fidelity.
+
+---
 
 ## Performance pass (December 16, 2026)
 
