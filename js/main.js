@@ -112,6 +112,7 @@
 
   function chapters() {
     const links = all('#rail a');
+    const navLinks = all('.nav__links a');
     const sections = links.map(link => document.getElementById(link.dataset.rail));
     links.forEach((link,i) => {
       const label = sections[i].querySelector('.section__index').textContent;
@@ -121,7 +122,7 @@
     const steps = all('.how__item');
     const map = $('.dispatch__fallback');
     let current = -2, index = -1, pin = 1, listOn = false, mapOn = false, arrival = 1;
-    let shownPin = '', shownArrival = '';
+    let shownPin = '', shownArrival = '', currentStep = -1, shownStep = -2;
     const passed = steps.map(() => false), shownPassed = steps.map(() => null);
     // measure: every read for this frame, against a clean layout
     function measure() {
@@ -131,7 +132,17 @@
       const box = list.getBoundingClientRect();
       pin = clamp((focus - box.top) / box.height);
       listOn = box.top < innerHeight && box.bottom > 0;
-      if (listOn) steps.forEach((item, i) => { passed[i] = item.getBoundingClientRect().top + 38 < focus; });
+      if (listOn) {
+        currentStep = -1;
+        steps.forEach((item, i) => {
+          const r = item.getBoundingClientRect();
+          passed[i] = r.top + 38 < focus;
+          if (r.top <= focus && r.bottom > focus * .55) currentStep = i;
+        });
+        if (currentStep === -1) {
+          for (let i = steps.length - 1; i >= 0; i--) if (passed[i]) { currentStep = i; break; }
+        }
+      }
       mapOn = !!(map && map.offsetParent);
       if (mapOn) {
         const rect = map.getBoundingClientRect();
@@ -147,12 +158,24 @@
           if (i === index) link.setAttribute('aria-current','location');
           else link.removeAttribute('aria-current');
         });
+        navLinks.forEach((link,i) => {
+          link.classList.toggle('is-active',i === index);
+          if (i === index) link.setAttribute('aria-current','location');
+          else link.removeAttribute('aria-current');
+        });
       }
       const d = motion.matches ? '1' : pin.toFixed(4);
       if (d !== shownPin) { shownPin = d; list.style.setProperty('--distance', d); }
-      if (listOn) steps.forEach((item, i) => {
-        if (passed[i] !== shownPassed[i]) { shownPassed[i] = passed[i]; item.classList.toggle('passed', passed[i]); }
-      });
+      if (listOn) {
+        steps.forEach((item, i) => {
+          if (passed[i] !== shownPassed[i]) { shownPassed[i] = passed[i]; item.classList.toggle('passed', passed[i]); }
+        });
+        const activeStep = motion.matches ? -1 : currentStep;
+        if (activeStep !== shownStep) {
+          shownStep = activeStep;
+          steps.forEach((item, i) => item.classList.toggle('is-current', i === activeStep));
+        }
+      }
       if (mapOn) {
         const a = motion.matches ? '1' : arrival.toFixed(4);
         if (a !== shownArrival) { shownArrival = a; map.style.setProperty('--arrival', a); }
@@ -162,20 +185,27 @@
     motion.addEventListener('change', frame.update);
   }
   // A soft light follows the pointer across the pillar cards (fine pointers only).
-  // The light is its own small layer moved with a transform: no style is recalculated
-  // inside the card's drawings and nothing is repainted as it moves.
+  // Both surface glow and border rim are fixed gradients moved by transform: no style
+  // is recalculated inside the card's drawings and nothing is repainted as it moves.
   function spotlight() {
     if (!matchMedia('(hover: hover) and (pointer: fine)').matches) return;
     for (const card of all('.pillar')) {
       const glow = document.createElement('i');
       glow.className = 'pillar__glow';
       glow.setAttribute('aria-hidden', 'true');
-      card.prepend(glow);
+      const rim = document.createElement('span');
+      rim.className = 'pillar__rim';
+      rim.setAttribute('aria-hidden', 'true');
+      const rimLight = document.createElement('i');
+      rim.append(rimLight);
+      card.prepend(glow, rim);
       let x = 0, y = 0, box = null, queued = false;
       const measure = () => { box = card.getBoundingClientRect(); };
       const mutate = () => {
         queued = false;
-        glow.style.transform = 'translate3d(' + (x - box.left).toFixed(1) + 'px,' + (y - box.top).toFixed(1) + 'px,0)';
+        const tr = 'translate3d(' + (x - box.left).toFixed(1) + 'px,' + (y - box.top).toFixed(1) + 'px,0)';
+        glow.style.transform = tr;
+        rimLight.style.transform = tr;
       };
       card.addEventListener('pointermove', event => {
         x = event.clientX; y = event.clientY;

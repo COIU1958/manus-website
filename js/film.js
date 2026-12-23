@@ -41,7 +41,7 @@
     if (!root.classList.contains('cold-open')) return;
     let done = false;
     const end = () => { if (!done) { done = true; root.classList.remove('cold-open'); } };
-    const timer = setTimeout(end, 3500);
+    const timer = setTimeout(end, 2750);
     const skip = () => { clearTimeout(timer); end(); };
     if (!hero || hero.classList.contains('skip-intro')) return skip();
     const mo = new MutationObserver(() => {
@@ -65,11 +65,11 @@
     const play = el => {
       const { text, out } = el._dc;
       out.style.visibility = '';
-      const start = performance.now() + 180, dur = 380 + text.length * 24;
+      const start = performance.now() + 90, dur = 240 + text.length * 13;
       let lastSwap = 0;
       const step = now => {
         const k = clamp((now - start) / dur);
-        if (now - lastSwap > 45 || k >= 1) {
+        if (now - lastSwap > 34 || k >= 1) {
           lastSwap = now;
           const n = Math.floor(smooth(k) * text.length);
           let s = '';
@@ -157,10 +157,12 @@
     root.classList.add('has-cursor');
     const label = $('.cursor__label', c), xy = $('.cursor__xy', c);
     const canvases = '#scene, .trades__stage, .dispatch__stage';
+    const quietRing = '.sheet__call, .trades__menu button';
+    const quietLabel = '.sheet__call';
     const ARM = 7;                       // bracket arm, px (css/film.css)
     let x = -100, y = -100, cx = -100, cy = -100, w = 30, h = 30, tx = 0, ty = 0, tw = 30, th = 30;
     let target = null, shownTarget = null, on = false, shownOn = false, overCanvas = false, shownCanvas = false;
-    let relabel = false, xyText = '', queued = false, last = 0;
+    let relabel = false, xyText = '', queued = false, last = 0, recheck = false;
     const word = el => {
       const href = el.getAttribute('href') || '';
       if (href.startsWith('tel:')) return 'Call';
@@ -171,12 +173,26 @@
       return 'Go';
     };
     const place = (el, px, py) => { el.style.transform = 'translate3d(' + px.toFixed(1) + 'px,' + py.toFixed(1) + 'px,0)'; };
+    const syncHit = el => {
+      const t = el && el.closest ? el.closest('a, button') : null;
+      if (t !== target) target = t;
+      overCanvas = !t && !!(el && el.closest && el.closest(canvases));
+    };
     const measure = () => {
+      if (recheck) {
+        recheck = false;
+        if (on && x >= 0 && y >= 0) {
+          syncHit(document.elementFromPoint(x, y));
+          if (!target && !overCanvas) on = false;
+        }
+      }
       tx = x; ty = y; tw = 30; th = 30;
-      if (target && target.isConnected) {
+      if (target && target.isConnected && !target.matches(quietRing)) {
         const b = target.getBoundingClientRect();
-        tx = b.left + b.width / 2; ty = b.top + b.height / 2;
-        tw = Math.min(b.width + 14, 640); th = Math.min(b.height + 12, 420);
+        if (b.bottom > 0 && b.top < vh && b.width > 0) {
+          tx = b.left + b.width / 2; ty = b.top + b.height / 2;
+          tw = Math.min(b.width + 14, 640); th = Math.min(b.height + 12, 420);
+        }
       }
     };
     const mutate = now => {
@@ -185,9 +201,13 @@
       if (target !== shownTarget || relabel) {
         relabel = false;
         shownTarget = target;
+        const qRing = !!(target && target.matches(quietRing));
+        const qLabel = !!(target && target.matches(quietLabel));
         c.classList.toggle('is-hover', !!target);
-        ring.classList.toggle('is-hover', !!target);
-        if (target) label.textContent = word(target);
+        c.classList.toggle('is-quiet', qLabel);
+        ring.classList.toggle('is-hover', !!target && !qRing);
+        ring.classList.toggle('is-quiet', qRing);
+        if (target && !qLabel) label.textContent = word(target);
       }
       if (overCanvas !== shownCanvas) { shownCanvas = overCanvas; c.classList.toggle('is-canvas', overCanvas); }
       if (overCanvas) {
@@ -209,13 +229,16 @@
       if (e.pointerType !== 'mouse') { if (on) { on = false; kick(); } return; }
       x = e.clientX; y = e.clientY;
       if (!on) { cx = x; cy = y; on = true; }
-      const t = e.target.closest ? e.target.closest('a, button') : null;
-      if (t !== target) target = t;
-      overCanvas = !t && !!(e.target.closest && e.target.closest(canvases));
+      syncHit(e.target);
       kick();
     }, { passive: true });
-    addEventListener('scroll', () => { if (target) kick(); }, { passive: true });
-    document.documentElement.addEventListener('mouseleave', () => { on = false; target = null; kick(); });
+    addEventListener('scroll', () => {
+      if (!on) return;
+      recheck = true;
+      if (!target) { on = false; overCanvas = false; }
+      kick();
+    }, { passive: true });
+    document.documentElement.addEventListener('mouseleave', () => { on = false; target = null; overCanvas = false; kick(); });
     addEventListener('click', () => { if (target) { relabel = true; kick(); } });
   }
 
@@ -283,6 +306,65 @@
       for (const e of entries) if (e.isIntersecting) { e.target.classList.add('is-inked'); io.unobserve(e.target); }
     }, { rootMargin: '0px 0px -38% 0px' });
     all('mark.ink').forEach(m => io.observe(m));
+
+    // Interactive blueprint X-ray scanner on FIG. 01 once the initial laser reveal completes.
+    const portrait = $('.portrait', fig);
+    const printImg = $('.portrait__print', fig);
+    const scan = $('.portrait__scan', fig);
+    if (fig && portrait && scan && finePointer.matches) {
+      let ready = false, hover = false, cur = 0, target = 0, width = 0, px = 0, box = null, queued = false, last = 0, armed = false;
+      const activate = () => {
+        if (ready) return;
+        ready = true;
+        portrait.classList.add('is-xray-ready');
+        if (hover) kick();
+      };
+      const arm = () => {
+        if (armed) return;
+        armed = true;
+        if (printImg) printImg.addEventListener('animationend', activate, { once: true });
+        setTimeout(activate, 2300);
+      };
+      if (fig.classList.contains('is-visible')) arm();
+      else {
+        const mo = new MutationObserver(() => {
+          if (fig.classList.contains('is-visible')) { mo.disconnect(); arm(); }
+        });
+        mo.observe(fig, { attributes: true, attributeFilter: ['class'] });
+      }
+      const measure = () => {
+        box = portrait.getBoundingClientRect();
+        width = box.width;
+        if (hover && width > 0) target = clamp(1 - (px - box.left) / width);
+      };
+      const mutate = now => {
+        queued = false;
+        const dt = last ? Math.min(.1, (now - last) / 1000) : 1 / 60;
+        last = now;
+        const k = 1 - Math.exp(-dt / .075);
+        cur += (target - cur) * k;
+        if (Math.abs(target - cur) < .0015) { cur = target; last = 0; }
+        portrait.style.setProperty('--xray', (cur * 100).toFixed(2) + '%');
+        if (width > 0) scan.style.transform = 'translate3d(' + ((1 - cur) * width).toFixed(1) + 'px,0,0)';
+        portrait.style.setProperty('--scan-on', hover || cur > .004 ? '1' : '0');
+        if (cur !== target) kick();
+      };
+      const kick = () => { if (!queued) { queued = true; frame.measure(measure); frame.mutate(mutate); } };
+      portrait.addEventListener('pointerenter', e => {
+        if (e.pointerType === 'touch') return;
+        hover = true; px = e.clientX;
+        if (ready) kick();
+      }, { passive: true });
+      portrait.addEventListener('pointermove', e => {
+        if (e.pointerType === 'touch') return;
+        hover = true; px = e.clientX;
+        if (ready) kick();
+      }, { passive: true });
+      portrait.addEventListener('pointerleave', () => {
+        hover = false; target = 0;
+        if (ready) kick();
+      });
+    }
   }
 
   /* ------------------------------------------------------------- why ciu */
@@ -319,7 +401,7 @@
   /* ----------------------------------------------------- industries reel */
   // The section scrolls like any other (v4: no longer held while the page scrolls).
   // Tap or click a name, or use the arrow keys, to switch plates; while the reel is
-  // on screen and nobody is pointing at it, it advances by itself every 7 seconds.
+  // on screen and nobody is pointing at it, it advances by itself every 10 seconds.
   function reel() {
     const wrap = $('.reel'), trades = $('.trades'), T = window.CIU_TRADES;
     if (!wrap || !trades || !T) return;
@@ -342,39 +424,70 @@
     let wipes = [];
     document.addEventListener('trades:before', e => {
       if (!root.classList.contains('film') || !gtx || !ghost.animate) return;
-      const src = T.canvas;
-      if (ghost.width !== src.width || ghost.height !== src.height) { ghost.width = src.width; ghost.height = src.height; }
-      gtx.clearRect(0, 0, ghost.width, ghost.height);
-      gtx.drawImage(src, 0, 0);
+      // the wireframe sets fade from one to the next by themselves (js/industries.js);
+      // only the flat fallback plates need the outgoing picture held on a copy
+      if (!T.gl) {
+        const src = T.canvas;
+        if (ghost.width !== src.width || ghost.height !== src.height) { ghost.width = src.width; ghost.height = src.height; }
+        gtx.clearRect(0, 0, ghost.width, ghost.height);
+        gtx.drawImage(src, 0, 0);
+      }
       const fwd = e.detail.to > e.detail.from;
       wipes.forEach(a => a.cancel());
       const timing = { duration: 860, easing: 'cubic-bezier(.65,0,.25,1)', fill: 'forwards' };
       wipes = [
-        ghost.animate([{ clipPath: 'inset(0 0 0 0)' }, { clipPath: fwd ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' }], timing),
+        !T.gl && ghost.animate([{ clipPath: 'inset(0 0 0 0)' }, { clipPath: fwd ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' }], timing),
         scan.animate([
           { left: fwd ? '0%' : '100%', opacity: 0 },
           { opacity: 1, offset: .06 },
           { opacity: 1, offset: .92 },
           { left: fwd ? '100%' : '0%', opacity: 0 }
         ], timing)
-      ];
+      ].filter(Boolean);
     });
     document.addEventListener('trades:after', () => {
       caption.classList.remove('is-new'); void caption.offsetWidth; caption.classList.add('is-new');
+      // cleanly restart the 10s progress bar on the newly active industry row
+      const activeProg = $('.trades__menu button[aria-pressed=true] .trades__prog');
+      if (activeProg) { activeProg.style.animation = 'none'; void activeProg.offsetWidth; activeProg.style.animation = ''; }
     });
-    // auto-advance: the progress line under the current name runs for 7 seconds
+    // auto-advance: the progress line under the current name runs for 10 seconds
     trades.addEventListener('animationend', e => {
       if (!wrap.classList.contains('is-auto') || !e.target.classList.contains('trades__prog')) return;
       if (!wrap.classList.contains('is-rolling')) return;
+      const btn = e.target.closest('button');
+      if (!btn || btn.getAttribute('aria-pressed') !== 'true') return;
       T.choose((T.index + 1) % T.count, 'auto');
     });
     new IntersectionObserver(entries => wrap.classList.toggle('is-rolling', entries[0].isIntersecting), { threshold: .35 }).observe(trades);
     layouts.push(() => wrap.classList.toggle('is-auto', root.classList.contains('film')));
+
+    // Restrained 3D perspective micro-tilt on the Industries stage plate (fine pointers only)
+    const stage = $('.trades__stage');
+    if (stage && finePointer.matches) {
+      let x = 0, y = 0, b = null, queued = false;
+      const measure = () => { b = stage.getBoundingClientRect(); };
+      const mutate = () => {
+        queued = false;
+        if (!b || !b.width) return;
+        const px = (x - b.left) / b.width - .5, py = (y - b.top) / b.height - .5;
+        stage.style.setProperty('--ty', (px * 4.4).toFixed(2) + 'deg');
+        stage.style.setProperty('--tx', (-py * 3.4).toFixed(2) + 'deg');
+      };
+      stage.addEventListener('pointermove', e => {
+        if (e.pointerType !== 'mouse') return;
+        x = e.clientX; y = e.clientY;
+        if (!queued) { queued = true; frame.measure(measure); frame.mutate(mutate); }
+      }, { passive: true });
+      stage.addEventListener('pointerleave', () => {
+        frame.mutate(() => { stage.style.setProperty('--tx', '0deg'); stage.style.setProperty('--ty', '0deg'); });
+      });
+    }
   }
 
   /* -------------------------------------------- how we work: the headlamp */
   function track() {
-    const wrap = $('.how__track'), list = $('.how__list');
+    const section = $('#how'), wrap = $('.how__track'), list = $('.how__list');
     if (!wrap || !list) return;
     let shown = -1, lamp = -1, d = null;
     tasks.push({
@@ -385,11 +498,44 @@
       mutate() {
         if (d === null) return;
         const v = Math.round(d * 1000) / 1000;
-        if (v !== shown) { shown = v; wrap.style.setProperty('--d', v); }
+        if (v !== shown) {
+          shown = v;
+          wrap.style.setProperty('--d', v);
+          if (section) section.style.setProperty('--how-p', v);
+        }
         const on = d > .002 && d < .998 ? 1 : 0;
         if (on !== lamp) { lamp = on; wrap.style.setProperty('--lamp', on); }
       }
     });
+  }
+
+  /* -------------------------------------------- magnetic tactile controls */
+  function magnets() {
+    if (!finePointer.matches) return;
+    for (const el of all('.btn, .nav__call, .sheet__orb')) {
+      el.classList.add('is-mag');
+      const host = el.classList.contains('sheet__orb') ? el.closest('.sheet__call') || el : el;
+      const pull = el.classList.contains('sheet__orb') ? 5 : 3.5;
+      let x = 0, y = 0, b = null, queued = false;
+      const measure = () => { b = el.getBoundingClientRect(); };
+      const mutate = () => {
+        queued = false;
+        if (!b || !b.width) return;
+        if (el.classList.contains('reveal') && !el.classList.contains('is-visible')) return;
+        const dx = clamp((x - (b.left + b.width / 2)) / (b.width * .6), -1, 1) * pull;
+        const dy = clamp((y - (b.top + b.height / 2)) / (b.height * .6), -1, 1) * pull;
+        el.style.setProperty('--mx', dx.toFixed(1) + 'px');
+        el.style.setProperty('--my', dy.toFixed(1) + 'px');
+      };
+      host.addEventListener('pointermove', e => {
+        if (e.pointerType !== 'mouse') return;
+        x = e.clientX; y = e.clientY;
+        if (!queued) { queued = true; frame.measure(measure); frame.mutate(mutate); }
+      }, { passive: true });
+      host.addEventListener('pointerleave', () => {
+        frame.mutate(() => { el.style.setProperty('--mx', '0px'); el.style.setProperty('--my', '0px'); });
+      });
+    }
   }
 
   /* --------------------------------------------- the quote: a held shot */
@@ -486,6 +632,7 @@
     chapters();
     reticle();
     spots();
+    magnets();
   }
   motion.addEventListener('change', () => {
     filmOn();

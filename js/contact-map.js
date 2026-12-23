@@ -258,6 +258,23 @@
 
       // state lines: interior borders quiet, coast and frontier brighter
       const lines = smooth(0.25, 1.3, reveal);
+      // concentric blueprint range circles centered on Alton HQ
+      if (lines > 0.02) {
+        g.save();
+        g.setLineDash([3 * dpr, 7 * dpr]);
+        g.lineWidth = Math.max(1, dpr * 0.85);
+        for (const [rad, alpha] of [[125, 0.2], [250, 0.14], [385, 0.09]]) {
+          g.strokeStyle = 'rgba(155,188,232,' + (alpha * lines).toFixed(3) + ')';
+          g.beginPath();
+          for (let i = 0; i <= 64; i++) {
+            const ang = (i / 64) * Math.PI * 2;
+            project(hq[0] + Math.cos(ang) * rad, 0, hq[1] + Math.sin(ang) * rad);
+            i ? g.lineTo(P.x, P.y) : g.moveTo(P.x, P.y);
+          }
+          g.stroke();
+        }
+        g.restore();
+      }
       g.lineJoin = 'round';
       g.lineWidth = Math.max(1, dpr * 0.9);
       g.strokeStyle = 'rgba(112,146,196,' + (0.42 * lines) + ')';
@@ -320,6 +337,35 @@
 
       // headquarters, on the ground
       const settle = smooth(0.2, 1.1, reveal);
+      // delicate rotating radar telemetry sweep radiating across the plain from Alton
+      if (!still() && settle > 0.15) {
+        const ang = (t * 0.42) % (Math.PI * 2);
+        const span = 0.52, rad = 385;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 5; k++) {
+          const a0 = ang - span * (k / 5), a1 = ang - span * ((k + 1) / 5);
+          const fade = (1 - k / 5) * 0.055 * settle;
+          project(hq[0], 0, hq[1]); const ox = P.x, oy = P.y;
+          project(hq[0] + Math.cos(a0) * rad, 0, hq[1] + Math.sin(a0) * rad); const x1 = P.x, y1 = P.y;
+          project(hq[0] + Math.cos(a1) * rad, 0, hq[1] + Math.sin(a1) * rad); const x2 = P.x, y2 = P.y;
+          const grad = ctx.createLinearGradient(ox, oy, (x1 + x2) / 2, (y1 + y2) / 2);
+          grad.addColorStop(0, 'rgba(240,89,112,' + (fade * 1.4).toFixed(4) + ')');
+          grad.addColorStop(0.55, 'rgba(155,188,232,' + (fade * 0.55).toFixed(4) + ')');
+          grad.addColorStop(1, 'rgba(155,188,232,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.closePath(); ctx.fill();
+        }
+        project(hq[0], 0, hq[1]); const lx0 = P.x, ly0 = P.y;
+        project(hq[0] + Math.cos(ang) * rad, 0, hq[1] + Math.sin(ang) * rad);
+        const lead = ctx.createLinearGradient(lx0, ly0, P.x, P.y);
+        lead.addColorStop(0, 'rgba(255,130,150,' + (0.34 * settle).toFixed(3) + ')');
+        lead.addColorStop(0.65, 'rgba(160,194,238,' + (0.14 * settle).toFixed(3) + ')');
+        lead.addColorStop(1, 'rgba(160,194,238,0)');
+        ctx.strokeStyle = lead; ctx.lineWidth = Math.max(1, 1.15 * dpr);
+        ctx.beginPath(); ctx.moveTo(lx0, ly0); ctx.lineTo(P.x, P.y); ctx.stroke();
+        ctx.restore();
+      }
       ctx.lineWidth = Math.max(1, 1.6 * dpr);
       ring(14, 0.9 * settle, Math.max(1, 1.5 * dpr), 'rgba(255,99,120,A)');
       ring(22, 0.55 * settle, Math.max(1, 1.2 * dpr), 'rgba(255,99,120,A)');
