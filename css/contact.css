@@ -11,7 +11,7 @@
 /* --------------------------------------------------------------- the table */
 .dispatch {
   position: relative;
-  margin: 0 calc(-1 * var(--pad-x));
+  margin: 0 calc(-1 * var(--pad-r)) 0 calc(-1 * var(--pad-x));
 }
 .dispatch__stage {
   position: relative;
@@ -172,7 +172,15 @@
   color: var(--text);
 }
 .sheet__hint { margin-top: auto; font-size: 9.5px; color: #9cacc6; transition: color .3s, transform .4s var(--ease); }
-a.sheet__link:hover { background-color: #0c1a31; }
+a.sheet__link { position: relative; }
+a.sheet__link::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, var(--rose), transparent 80%);
+  transform: scaleX(0); transform-origin: 0 50%;
+  transition: transform .45s var(--ease);
+}
+a.sheet__link:hover { background-color: #0d1c35; }
+a.sheet__link:hover::before { transform: scaleX(1); }
 a.sheet__link:hover .sheet__hint { color: var(--rose); transform: translateX(4px); }
 .sheet a:focus-visible { outline-offset: -6px; }
 
@@ -258,12 +266,12 @@ a.sheet__link:hover .sheet__hint { color: var(--rose); transform: translateX(4px
   transition: background-color .45s var(--ease), border-color .45s, color .45s, transform .35s var(--ease);
 }
 .sheet__orb svg { transition: transform .45s var(--ease); }
-.sheet__call:hover { background-size: 100% 100%; }
+.sheet__call:hover { background-size: 100% 100%; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24); }
 .sheet__call:hover .sheet__label,
-.sheet__call:hover .sheet__label b,
-.sheet__call:hover .sheet__go .mono { color: #ffe3e7; }
+.sheet__call:hover .sheet__go .mono { color: #ffffff; }
+.sheet__call:hover .sheet__label b { color: rgba(255, 255, 255, .78); }
 .sheet__call:hover .odo__sep { background-color: #fff; }
-.sheet__call:hover .sheet__orb { background-color: #fff; border-color: #fff; color: var(--accent-deep); }
+.sheet__call:hover .sheet__orb { background-color: #fff; border-color: #fff; color: var(--accent-deep); box-shadow: 0 0 24px rgba(255, 255, 255, .36); }
 .sheet__call:hover .sheet__orb svg { transform: translateX(3px); }
 .sheet__call:active .sheet__orb { transform: scale(.94); }
 
@@ -445,7 +453,7 @@ a.sheet__link:hover .sheet__hint { color: var(--rose); transform: translateX(4px
     grid-template-areas: "call call" "addr hours" "fax now" "strip strip";
   }
   .contact__layout .sheet__cell { min-height: clamp(130px, 10vw, 160px); }
-  .contact__layout .sheet__value { font-size: clamp(16px, 1.25vw, 21px); }
+  .contact__layout .sheet__value { font-size: clamp(15px, 1.08vw, 19.5px); letter-spacing: .03em; }
   .contact__layout .sheet__number { font-size: clamp(44px, 4.4vw, 84px); margin: clamp(18px, 2vw, 30px) 0; }
   .contact__layout .sheet__status { white-space: nowrap; letter-spacing: .1em; }
   .contact__layout .sheet__strip > span:nth-child(2) { display: none; }
@@ -463,18 +471,18 @@ a.sheet__link:hover .sheet__hint { color: var(--rose); transform: translateX(4px
   .contact__layout .sheet__call {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr;
     grid-template-areas: "label tap" "num orb";
-    align-content: space-between;
-    align-items: end;
+    align-items: center;
     gap: 14px 18px;
   }
   .contact__layout .sheet__call .sheet__label { grid-area: label; align-self: start; }
   .contact__layout .sheet { --cell: clamp(18px, min(2.3vw, 3.1vh), 36px); }
   .contact__layout .sheet__cell { min-height: 0; }
-  .contact__layout .sheet__number { grid-area: num; margin: 0; font-size: clamp(40px, min(3.9vw, 7.2vh), 74px); }
+  .contact__layout .sheet__number { grid-area: num; margin: 0; font-size: clamp(42px, min(4.1vw, 7.2vh), 76px); align-self: center; }
   .contact__layout .sheet__go { display: contents; }
   .contact__layout .sheet__go .mono { grid-area: tap; align-self: start; justify-self: end; }
-  .contact__layout .sheet__orb { grid-area: orb; width: 52px; height: 52px; }
+  .contact__layout .sheet__orb { grid-area: orb; width: 54px; height: 54px; align-self: center; }
   .enhanced .contact__layout .sheet .sheet__go > * { opacity: 0; transform: translateY(10px); transition: opacity .7s var(--ease) .25s, transform .7s var(--ease) .25s, color .4s, background-color .45s var(--ease), border-color .45s; }
   .enhanced .contact__layout .is-visible > .sheet .sheet__go > * { opacity: 1; transform: none; }
   .contact__layout .sheet__call:active .sheet__orb { transform: scale(.94); }
