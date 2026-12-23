@@ -75,7 +75,7 @@ function dolly(t) {
   CAM.pitch = (13.8 - 5.1 * u - 7.7 * u * u) * Math.PI / 180;
   CAM.fov = (46 - 3 * travel) * Math.PI / 180;
   const shift = ease(unit((u - .12) / .85));
-  halfH = H * (view.compact ? .71 - .13 * shift : .55);
+  halfH = H * (view.compact ? .745 - .165 * shift : .55);
   viewYawOff = view.compact ? -.235 - .015 * u : -.10 * shift;
   const extra = view.compact ? 8 + 11 * u : 0;
   focal = H * .5 / Math.tan((CAM.fov + extra * Math.PI / 180) / 2);
@@ -139,7 +139,7 @@ function fog(d) {
   return 1 - (1 - FOG_MIN) * (d - FOG_NEAR) / (FOG_FAR - FOG_NEAR);
 }
 
-/* ---------------------------------------------------------------- noise (mountain ridges) */
+/* ---------------------------------------------------------------- noise (far shore) */
 
 const noiseTab = new Float32Array(256);
 { const r = mulberry32(1958); for (let i = 0; i < 256; i++) noiseTab[i] = r(); }
@@ -148,26 +148,16 @@ function vnoise(x) {
   const a = noiseTab[i & 255], b = noiseTab[(i + 1) & 255];
   return a + (b - a) * u;
 }
-/* ridged multifractal: sharp crests, rounded valleys */
-function ridged(x, oct) {
-  let sum = 0, amp = 0.5, freq = 1, norm = 0;
-  for (let o = 0; o < oct; o++) {
-    let n = vnoise(x * freq);
-    n = 1 - Math.abs(2 * n - 1);
-    n *= n;
-    sum += n * amp; norm += amp;
-    amp *= 0.5; freq *= 2.07;
-  }
-  return sum / norm;
-}
 
 /* ---------------------------------------------------------------- styles */
 
 const STYLES = {
-  mount2:    { c: [140, 170, 250], a: 0.14, w: 1,    nofog: true },
-  mount:     { c: [150, 180, 255], a: 0.22, w: 1,    nofog: true },
-  mountNear: { c: [162, 190, 255], a: 0.30, w: 1,    nofog: true },
-  mountDet:  { c: [156, 184, 255], a: 0.14, w: 1,    nofog: true },
+  bluff:     { c: [140, 170, 250], a: 0.11, w: 1,    nofog: true },
+  shore:     { c: [150, 180, 255], a: 0.22, w: 1,    nofog: true },
+  current:   { c: [158, 188, 255], a: 0.25, w: 1,    nofog: true },
+  levee:     { c: [165, 190, 255], a: 0.34, w: 1,    nofog: true },
+  bridge:    { c: [204, 219, 253], a: 0.70, w: 1,    nofog: true },
+  bridgeDim: { c: [170, 194, 244], a: 0.40, w: 1,    nofog: true },
   grid:      { c: [150, 180, 255], a: 0.06, w: 1 },
   gridMaj:   { c: [155, 185, 255], a: 0.11, w: 1 },
   road:      { c: [165, 190, 255], a: 0.21, w: 1 },
@@ -182,7 +172,7 @@ const STYLES = {
   redDim:    { c: [255, 78, 78],   a: 0.52, w: 1 },
   red:       { c: [255, 60, 60],   a: 0.95, w: 1.45, glow: true }
 };
-const STYLE_ORDER = ['mount2', 'mount', 'mountNear', 'mountDet', 'grid', 'gridMaj', 'road', 'tie', 'rail',
+const STYLE_ORDER = ['bluff', 'shore', 'current', 'levee', 'bridge', 'bridgeDim', 'grid', 'gridMaj', 'road', 'tie', 'rail',
   'faint', 'dim', 'struct', 'vehDim', 'veh', 'wheel', 'redDim', 'red'];
 for (const k in STYLES) STYLES[k].css = 'rgb(' + STYLES[k].c.join(',') + ')';
 
@@ -827,7 +817,6 @@ function solidLight(x, z, d) { return lightFade(Math.min(1, 0.52 + 0.6 * lightAt
 /* the paved grid drops further between lamps and brightens a little inside a pool */
 function groundLight(x, z, d) { return lightFade(Math.min(1.5, 0.26 + 1.0 * lightAt(x, z)), d); }
 const stars = [];
-const mountains = [];
 
 /* yard lanes (z): truck road -13, main train track -6, crane cut track 4,
    staging pad 12; the crane portal spans z -2..18 at x = 26 */
@@ -934,8 +923,8 @@ function buildWorld() {
   signal(196, TRACK_MAIN - 2.7, 5.4, 'green', 'red');
   signal(72, TRACK_CUT + 2.7, 4.6, 'red', 'green');
 
-  /* --- mountains --- */
-  buildMountains();
+  /* --- the river behind the yard, the far shore and the Clark Bridge --- */
+  buildRiver();
 
   /* --- warehouse on the left (+Z) side of the corridor, clear of both truck roads;
          the rail lines run along its dock face like a rail-served shed --- */
@@ -1043,6 +1032,7 @@ function buildWorld() {
         ctx.globalAlpha = 1;
         ctx.fill();
       };
+      s.behindBridge = true;      // the bridge approach passes in front of the elevator
       addStatic(s);
     }
     {
@@ -1051,6 +1041,7 @@ function buildWorld() {
       seg(a, 322, 0, 116, 322, 28, 116);                                       // bucket elevator leg
       seg(a, 323.2, 0, 116, 323.2, 28, 116);
       seg(a, 322, 28, 116, 332, 22, 108);                                      // conveyor to silos
+      leg.behindBridge = true;
       addStatic(leg);
       glowsStatic.push({ x: 322.6, y: 28.3, z: 116, r: 0.5, kind: 'red', i: 0.45, blink: 3.8, phase: 2.9 });
     }
@@ -1200,7 +1191,7 @@ function buildWorld() {
    its midpoint, quantized so a tile strokes only a few batches */
 function buildGrid() {
   for (let tx = -80; tx < 360; tx += 40) {
-    for (let tz = -70; tz < 150; tz += 40) {
+    for (let tz = -70; tz < 130; tz += 40) {   // the paving stops at the levee
       const buckets = new Map();
       const add = (major, x1, z1, x2, z2) => {
         const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
@@ -1347,172 +1338,965 @@ function buildCrane(CX, parked, dim) {
   }
 }
 
-/* ---------------------------------------------------------------- mountains */
+/* ---------------------------------------------------------------- the Mississippi at Alton */
 
-function buildMountains() {
-  /* four ranges, far to near. Detail steps up with proximity the way aerial perspective
-     lets you read the near range and only silhouettes the far one: the far ridge is a
-     crest line, the nearer ones pick up contour strata, hachures on the steep faces,
-     branching spurs and comm towers. */
-  const layers = [
-    { D: 1350, amp: 84, base: 8,   seed: 3.9,  freq: 5.4,  style: 'mount2',    fill: [19, 33, 70], fillB: [13, 24, 54], spurs: 0, bud: 0, contours: 0, hach: 0 },
-    { D: 1000, amp: 58,  base: 5,   seed: 11.7, freq: 7.6,  style: 'mount',     fill: [12, 22, 50], fillB: [12, 22, 50], spurs: 1, bud: 1, contours: 1, hach: 1 },
-    { D: 780,  amp: 44,  base: 3,   seed: 25.2, freq: 10.4, style: 'mountNear', fill: [8, 15, 36],  fillB: [11, 20, 46], spurs: 2, bud: 2, contours: 2, hach: 2 },
-    { D: 640,  amp: 23,  base: 1.5, seed: 40.1, freq: 13.6, style: 'mountNear', fill: [6, 12, 30],  fillB: [11, 20, 46], spurs: 2, bud: 0, contours: 1, hach: 2 }
-  ];
-  let beaconTotal = 0;
-  for (const L of layers) {
-    const pts = [];
-    for (let az = CAM.yaw - 0.92; az <= CAM.yaw + 0.92; az += 0.0075) {
-      const n = ridged(az * L.freq + L.seed, 5);
-      const h = L.base + L.amp * Math.pow(n, 1.35);
-      pts.push([CAM.x + Math.sin(az) * L.D, h, CAM.z + Math.cos(az) * L.D]);
+/* The yard's back fence is the levee. Beyond it the river runs left to right, parallel
+   to the tracks, to the low wooded Missouri shore (930 m across here; about 1,200 m in life). Everything here is
+   drawn after the ground and before the yard's solids, so the yard stands in front. */
+const RIVER = { y: -5, near: 132, far: 1060, x0: -60, x1: 7000 };
+
+/* Clark Bridge (US 67, opened 1994), in metres. Local axes: u runs along the deck from
+   the Illinois pylon toward Missouri, v across it (negative is the yard's side), y up from
+   the water. Proportions follow the published figures and photographs:
+   - 756 ft (230 m) main span, side spans of about 300 ft (92 m, scaled from photographs),
+     deck 108 ft (33 m) wide on slender 5 ft edge girders, crowning gently over the channel;
+   - one slim concrete pylon at each end of the main span, standing in the median, its top
+     250 ft (76 m) above the river and flared to carry the cable saddles;
+   - 44 stays, each draped over a saddle and down to both edges of the deck, so every
+     pylon carries two leaning fans of eleven a side, in the bridge's pale yellow;
+   - after dark the pylons are washed in gold from below, with a red beacon on each cap. */
+const BR = { span: 230.4, side: 92, half: 14.6, deck: 22.4, top: 76, girder: 1.55 };
+/* where the Illinois pylon stands in the yard's world, and the heading of the deck (from +Z
+   toward +X). Phones get a smaller bridge turned a little, so both pylons fit the narrow
+   frame under the buttons. */
+const BR_VIEW = {
+  wide:    { x: 275, z: 180, s: 1, yaw: 0, channel: 284, tow: 1 },
+  compact: { x: 243, z: 146, s: .64, yaw: .13, channel: 246, tow: .74 }
+};
+let bv = BR_VIEW.wide, bvs = 0, bvc = 1;
+const bridge = { stays: [], ties: [], deck: [], lamps: [], piers: [], cars: [], lugs: [] };
+const leveeTrees = { pts: [], base: 0, style: 'shore', top: [10, 19, 43], foot: [8, 15, 35] };
+const shore = [], shoreLights = [], currents = [], glints = [], tow = { units: [], boat: null, head: 0, x: 226, v: 2.4 };
+
+/* deck elevation: a shallow vertical curve over the river, then an even grade to each shore */
+function deckY(u) {
+  const d = Math.abs(u - BR.span / 2), k = 207;
+  return d < k ? BR.deck + 0.66 - 0.00005 * d * d : BR.deck + 0.66 - 0.00005 * k * k - 0.0207 * (d - k);
+}
+/* the Illinois approach leaves the side span on a 1,910 ft (582 m) curve */
+function deckUV(s, v, out) {
+  if (s >= -BR.side) { out[0] = s; out[1] = v; return; }
+  const R = 582, a = (-BR.side - s) / R;
+  out[0] = -BR.side - (R - v) * Math.sin(a);
+  out[1] = R - (R - v) * Math.cos(a);
+}
+/* bridge axes -> world */
+const _bw = [0, 0, 0], _uv = [0, 0];
+function brW(u, v, y, out) {
+  const s = bv.s;
+  out[0] = bv.x + s * (u * bvs + v * bvc);
+  out[1] = RIVER.y + s * y;
+  out[2] = bv.z + s * (u * bvc - v * bvs);
+}
+function brP(u, v, y) { brW(u, v, y, _bw); return projPoint(_bw[0], _bw[1], _bw[2]); }
+function brSeg(u1, v1, y1, u2, v2, y2) {
+  brW(u1, v1, y1, _bw);
+  const x = _bw[0], y = _bw[1], z = _bw[2];
+  brW(u2, v2, y2, _bw);
+  pathSeg(x, y, z, _bw[0], _bw[1], _bw[2]);
+}
+/* filled, outlined panel in bridge axes; the outline is optional */
+function brPanel(pts, fill, alpha, style, mul) {
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    const p = brP(pts[i][0], pts[i][1], pts[i][2]);
+    if (!p) return;
+    if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]);
+  }
+  ctx.closePath();
+  if (fill) { ctx.globalAlpha = alpha; ctx.fillStyle = fill; ctx.fill(); }
+  if (style) strokeStyled(style, 1, mul);
+}
+/* aerial perspective for the bridge: gentler than the yard's fog, so the span stays legible */
+const brFade = z => Math.max(0.2, Math.min(1, 1.2 - z / 1500));
+
+function buildRiver() {
+  const r = mulberry32(1994);          // own sequence: the yard's layout doesn't change
+
+  /* far side: a long low line of bluffs well back from the water, then the treeline of
+     the Missouri bottomland along the bank. Nothing rises more than a finger's width. */
+  const bluff = [], trees = [];
+  for (let az = CAM.yaw - 0.95; az <= CAM.yaw + 0.95; az += 0.006) {
+    const D = 2300;
+    const h = 33 + 24 * vnoise(az * 3.4 + 7.4) + 6 * vnoise(az * 13 + 31) + 2.4 * vnoise(az * 90);
+    bluff.push([CAM.x + Math.sin(az) * D, h, CAM.z + Math.cos(az) * D]);
+  }
+  for (let az = CAM.yaw - 0.95; az <= CAM.yaw + 0.95; az += 0.0032) {
+    const c = Math.cos(az), D = c > 0.4 ? Math.min(2050, (RIVER.far - CAM.z) / c) : 2050;
+    const n = az * D / 26;             // crowns about 26 m apart, whatever the distance
+    const crown = 1 - Math.pow(2 * (n - Math.floor(n)) - 1, 2);
+    const h = 9 + 9 * vnoise(n * 0.31 + 3) + 5.5 * crown * (0.5 + vnoise(n + 50));
+    trees.push([CAM.x + Math.sin(az) * D, RIVER.y + h, CAM.z + Math.cos(az) * D]);
+  }
+  shore.push({ pts: bluff, base: -5, style: 'bluff', top: [22, 37, 78], foot: [16, 29, 63] });
+  shore.push({ pts: trees, base: RIVER.y, style: 'shore', top: [9, 18, 41], foot: [7, 14, 33] });
+  /* cottonwoods along the levee past the end of the yard, running off to the bend */
+  const near = [];
+  for (let x = 404, n = 0; x < 6600; n++) {
+    const w = 9 + 6 * vnoise(n * .7 + 5) + (x - 404) * .012, tall = Math.min(1, n / 5) * (4.5 + 6.5 * vnoise(n * .37 + 11));
+    for (let k = 0; k < 6; k++) {
+      const c = 2 * k / 6 - 1;
+      near.push([x + w * k / 6, tall * (.62 + .38 * Math.sqrt(1 - c * c)), RIVER.near]);
     }
-    const N = pts.length;
-    const extra = [], det = [], towers = [];
-    /* deterministic wobble so strata and spurs read as terrain, not scaled copies */
-    const wob = (i, k) => (vnoise(i * 0.37 + k * 11.3 + L.seed) - 0.5) * L.amp * 0.06;
-    /* spur: a ridge falling away from crest point i toward `side`, one bend every two
-       samples, each knee a fraction of the local crest height; returns its knee points */
-    const spur = (i, side, fracs, arr, y0) => {
-      let px = pts[i][0], py = y0 === undefined ? pts[i][1] : y0, pz = pts[i][2];
-      const knees = [];
-      for (let s = 0; s < fracs.length; s++) {
-        const j = i + side * 2 * (s + 1);
-        if (j < 0 || j >= N) break;
-        const q = pts[j];
-        const qy = Math.min(py - L.amp * 0.02, q[1] * fracs[s] + wob(j, s));
-        seg(arr, px, py, pz, q[0], qy, q[2]);
-        knees.push([j, qy]);
-        px = q[0]; py = qy; pz = q[2];
-      }
-      return knees;
-    };
+    x += w;
+  }
+  leveeTrees.pts = near;
+  leveeTrees.drawn = near.findIndex(p => p[0] > 1900);      // beyond this the outline only piles up
+  for (const [x, kind, i] of [[560, 'sodium', .5], [604, 'white', .4], [742, 'sodium', .55], [765, 'sodium', .4], [781, 'white', .35],
+    [980, 'red', .5], [1160, 'sodium', .5], [1195, 'white', .4], [1480, 'sodium', .5], [1560, 'sodium', .4], [1990, 'white', .4]]) {
+    shoreLights.push({ x, y: RIVER.y + 5 + r() * 4, z: RIVER.far - 4, kind, i, ph: r() * 6.3 });
+  }
 
-    /* contour strata: bands part-way down each massif, broken at the valleys */
-    for (let k = 1; k <= L.contours; k++) {
-      const fk = 1 - 0.19 * k;
-      let open = false, lx = 0, ly = 0, lz = 0;
-      for (let i = 0; i < N; i++) {
-        const p = pts[i];
-        if (p[1] < L.base + L.amp * 0.3) { open = false; continue; }
-        const y = Math.min(p[1] * 0.95, p[1] * fk + wob(i, k + 3));
-        if (open) seg(det, lx, ly, lz, p[0], y, p[2]);
-        lx = p[0]; ly = y; lz = p[2]; open = true;
-      }
-    }
+  /* surface: short current lines, closer together with distance, all sliding downstream */
+  const count = economical ? 260 : 460;
+  for (let i = 0; i < count; i++) {
+    const q = r(), z = RIVER.near + 3 + (RIVER.far - RIVER.near - 12) * Math.pow(q, 1.9);
+    const len = 7 + r() * 26 + (z - RIVER.near) * 0.05;
+    currents.push({ x: r(), z, len, bow: (r() - .5) * 2.2, v: 1.5 + r() * 1.1, ph: r() * 6.3, b: z < 260 ? 0 : z < 520 ? 1 : 2 });
+  }
+  for (let i = 0; i < 110; i++) glints.push({ q: Math.pow(r(), 1.5), o: (r() + r() + r() - 1.5) / 1.5, w: .5 + r(), ph: r() * 6.3, sp: 1.3 + r() * 2.4 });
 
-    /* hachures: short downhill strokes on the steeper half of the faces */
-    if (L.hach) {
-      const slopes = [];
-      for (let i = 1; i < N - 1; i++) slopes.push(Math.abs(pts[i + 1][1] - pts[i - 1][1]));
-      const sorted = slopes.slice().sort((a, b) => a - b);
-      const cut = sorted[Math.floor(sorted.length * 0.55)];
-      const step = L.hach >= 2 ? 2 : 3;
-      for (let i = 2; i < N - 2; i += step) {
-        const p = pts[i];
-        const ds = pts[i + 1][1] - pts[i - 1][1];
-        if (Math.abs(ds) < cut || p[1] < L.base + L.amp * 0.14) continue;
-        const q = pts[i + (ds > 0 ? -1 : 1)];                          // downhill neighbour
-        const steep = Math.min(1.6, Math.abs(ds) / Math.max(1e-3, cut));
-        const len = L.amp * (0.045 + 0.07 * steep) * (0.7 + 0.6 * vnoise(i * 0.9 + L.seed));
-        seg(det, p[0], p[1], p[2], p[0] + (q[0] - p[0]) * 0.6, p[1] - len, p[2] + (q[2] - p[2]) * 0.6);
-      }
-    }
-
-    /* peaks: main spurs (with secondary ribs on the near ranges), short spurs off the
-       lesser summits, comm towers with beacons on the tallest */
-    if (L.spurs) {
-      let layerBeacons = 0, lastPeak = -99, lastMinor = -99;
-      for (let i = 4; i < N - 4; i++) {
-        const p = pts[i];
-        if (!(p[1] > pts[i - 1][1] && p[1] > pts[i + 1][1])) continue;
-        if (p[1] > L.amp * 0.36 && i - lastPeak >= 9) {
-          lastPeak = i;
-          const kl = spur(i, -1, [0.8, 0.56, 0.34], extra);
-          const kr = spur(i, 1, [0.8, 0.56, 0.34], extra);
-          seg(extra, pts[i - 2][0], pts[i - 2][1] * 0.7, pts[i - 2][2], pts[i + 2][0], pts[i + 2][1] * 0.7, pts[i + 2][2]);
-          if (L.spurs >= 2) {
-            if (kl.length) spur(kl[0][0], -1, [0.58, 0.4], det, kl[0][1]);
-            if (kr.length) spur(kr[0][0], 1, [0.58, 0.4], det, kr[0][1]);
-          }
-          if (p[1] > L.amp * 0.78 && layerBeacons < L.bud) {
-            seg(towers, p[0], p[1], p[2], p[0], p[1] + L.D * 0.014, p[2]);
-            seg(extra, p[0] - L.D * 0.004, p[1], p[2], p[0], p[1] + L.D * 0.009, p[2]);
-            seg(extra, p[0] + L.D * 0.004, p[1], p[2], p[0], p[1] + L.D * 0.009, p[2]);
-            glowsStatic.push({
-              x: p[0], y: p[1] + L.D * 0.014, z: p[2], r: L.D * 0.004,
-              kind: 'red', i: 0.55, blink: 3.4, phase: beaconTotal * 1.6, noReflect: true
-            });
-            layerBeacons++;
-            beaconTotal++;
-          }
-        } else if (L.spurs >= 2 && p[1] > L.amp * 0.2 && i - lastMinor >= 5 && i - lastPeak >= 4) {
-          lastMinor = i;
-          spur(i, -1, [0.72, 0.5], det);
-          spur(i, 1, [0.72, 0.5], det);
+  /* stays: eleven a side to each edge of the deck, landing on every other edge girder and
+     bunching toward the anchor pier in the side spans */
+  const mainAt = [], sideAt = [];
+  for (let k = 0; k < 11; k++) mainAt.push(9 + 10.15 * k);
+  for (const d of [9, 19.2, 29.4, 39.6, 49.8, 60, 69.4, 76.6, 81.6, 85.6, 89.2]) sideAt.push(d);
+  for (const [tu, dir] of [[0, 1], [BR.span, -1]]) {
+    for (const [list, sgn] of [[mainAt, dir], [sideAt, -dir]]) {
+      for (const side of [1, -1]) {
+        const fan = { tu, sgn, side, lines: [] };
+        list.forEach((d, k) => {
+          const u = tu + sgn * d;
+          fan.lines.push([tu + sgn * (2.2 + k * .06), side * 1.35, BR.top - 5.6 + k * .44, u, side * BR.half, deckY(u) + .4]);
+          bridge.lugs.push([u, side]);
+        });
+        bridge.stays.push(fan);
+        /* the fine cross-ties that keep the stays from galloping in the wind */
+        for (const [a, b] of [[.34, .62], [.66, .8]]) {
+          const first = fan.lines[2], last = fan.lines[10];
+          const p = first.slice(0, 3).map((c, i) => c + (first[i + 3] - c) * b);
+          const q = last.slice(0, 3).map((c, i) => c + (last[i + 3] - c) * a);
+          bridge.ties.push([...p, ...q, side]);
         }
       }
     }
-    mountains.push({ pts, style: L.style, fill: L.fill, fillB: L.fillB,
-      extra: new Float32Array(extra), det: new Float32Array(det), towers: new Float32Array(towers) });
   }
+
+  /* deck stations, end to end */
+  for (let s = -430; s < -BR.side; s += 13) bridge.deck.push(s);
+  for (let s = -BR.side; s <= BR.span + BR.side + .1; s += 10.36) bridge.deck.push(s);
+  for (let s = BR.span + BR.side + 20; s <= 815; s += 20) bridge.deck.push(s);
+
+  /* piers: twin columns under a cap beam. The two at the ends of the cable-stayed span are
+     heavier. Approach spans are 154 ft on the Illinois side and 200 ft on the Missouri side. */
+  for (let k = 7; k >= 1; k--) bridge.piers.push({ s: -BR.side - 47 * k, w: 1.5 });
+  bridge.piers.push({ s: -BR.side, w: 2.1, big: true }, { s: BR.span + BR.side, w: 2.1, big: true });
+  for (let k = 1; k <= 8; k++) bridge.piers.push({ s: BR.span + BR.side + 61 * k, w: 1.6 });
+
+  for (let s = -420, i = 0; s < 800; s += 23, i++) bridge.lamps.push({ s, side: i % 2 ? 1 : -1, ph: r() * 6.3 });
+  for (let i = 0; i < 34; i++) {
+    const dir = i % 2 ? 1 : -1;
+    bridge.cars.push({ s: r() * 1230, dir, lane: dir * (3.4 + (r() < .5 ? 0 : 3.7)), v: 19 + r() * 5, truck: r() < .22 });
+  }
+
+  /* the tow, stored far to near so it paints in order */
+  tow.boat = buildTowboat();
+  const kinds = { lead: buildBarge(true, false), box: buildBarge(false, false), rust: buildBarge(false, true) };
+  for (let col = 2; col >= 0; col--) for (let row = 1; row >= -1; row--) {
+    tow.units.push({ g: col === 2 ? kinds.lead : col === 1 && row === -1 ? kinds.rust : kinds.box,
+      dx: 22 + 29.7 + col * 59.6, dz: row * 10.8, lead: col === 2, aft: col === 0 });
+  }
+  tow.units.push({ dx: 0, dz: 0 });
+  tow.head = 22 + 2 * 59.6 + 59.4;
 }
 
-function strokeSegs(a, style) {
-  if (!a.length) return;
-  ctx.beginPath();
-  for (let i = 0; i < a.length; i += 6) pathSeg(a[i], a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5]);
-  strokeStyled(style, 1);
+function updateTow(dt) {
+  tow.x += tow.v * dt;
+  if (tow.x > 1050) tow.x = -230;      // gone round the bend; the next one is coming down
 }
 
-function drawMountains() {
-  for (let li = 0; li < mountains.length; li++) {
-    const L = mountains[li];
-    const pts = L.pts;
-    let topY = 1e9, baseY = -1e9, sumY = 0, first = true, n = 0;
+/* during the cold open the bridge lights up after the yard: lamps run out along the deck
+   from the Illinois side, then the pylons warm to gold */
+function brPower(at, ramp) { return coldOn ? unit((coldS - at) / ramp) : 1; }
+
+/* low far shore: replaces the horizon line; drawn under the haze */
+function drawShore(layers) {
+  for (const L of layers) {
+    let first = true, top = 1e9, foot = -1e9;
     ctx.beginPath();
-    for (const p of pts) {
+    for (const p of L.pts) {
       const s = projPoint(p[0], p[1], p[2]);
       if (!s) continue;
-      if (first) { ctx.moveTo(s[0], s[1]); first = false; } else ctx.lineTo(s[0], s[1]);
-      if (s[1] < topY) topY = s[1];
-      sumY += s[1];
-      n++;
+      if (first) ctx.moveTo(s[0], s[1]); else ctx.lineTo(s[0], s[1]);
+      first = false;
+      if (s[1] < top) top = s[1];
     }
-    if (n < 2) continue;
-    const e = pts[pts.length - 1], s0 = pts[0];
-    const eb = projPoint(e[0], -3, e[2]), sb = projPoint(s0[0], -3, s0[2]);
-    if (eb && sb) { ctx.lineTo(eb[0], eb[1]); ctx.lineTo(sb[0], sb[1]); baseY = Math.max(eb[1], sb[1]); }
+    if (first) continue;
+    const a = L.pts[L.pts.length - 1], b = L.pts[0];
+    const pa = projPoint(a[0], L.base - 1, a[2]), pb = projPoint(b[0], L.base - 1, b[2]);
+    if (!pa || !pb) continue;
+    ctx.lineTo(pa[0], pa[1] + 3); ctx.lineTo(pb[0], pb[1] + 3);
+    foot = Math.max(pa[1], pb[1]) + 3;
     ctx.closePath();
-    /* valley mist pooled against the farther range: lifts its lower slopes so this
-       ridge reads in front of it (fillRect leaves the pending path untouched) */
-    if (li > 0 && baseY > topY) {
-      const midY = sumY / n;
-      const y0 = midY - (baseY - midY) * 0.5;
-      const mist = ctx.createLinearGradient(0, y0, 0, baseY);
-      mist.addColorStop(0, 'rgba(34,54,104,0)');
-      mist.addColorStop(1, 'rgba(34,54,104,0.5)');
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = mist;
-      ctx.fillRect(0, y0, W, baseY - y0);
-    }
-    const g = ctx.createLinearGradient(0, topY, 0, baseY > topY ? baseY : topY + 40);
-    g.addColorStop(0, 'rgb(' + L.fill.join(',') + ')');
-    g.addColorStop(1, 'rgb(' + L.fillB.join(',') + ')');
-    ctx.fillStyle = g;
+    const g = ctx.createLinearGradient(0, top, 0, Math.max(top + 4, foot));
+    g.addColorStop(0, 'rgb(' + L.top.join(',') + ')');
+    g.addColorStop(1, 'rgb(' + L.foot.join(',') + ')');
     ctx.globalAlpha = 1;
+    ctx.fillStyle = g;
     ctx.fill();
-    /* crest line, then the face detail beneath it */
     ctx.beginPath();
-    for (let i = 1; i < pts.length; i++) {
-      pathSeg(pts[i - 1][0], pts[i - 1][1], pts[i - 1][2], pts[i][0], pts[i][1], pts[i][2]);
+    for (let i = 1; i < (L.drawn || L.pts.length); i++) {
+      const p = L.pts[i - 1], q = L.pts[i];
+      pathSeg(p[0], p[1], p[2], q[0], q[1], q[2]);
     }
     strokeStyled(L.style, 1);
-    strokeSegs(L.det, 'mountDet');
-    strokeSegs(L.extra, 'mount2');
-    strokeSegs(L.towers, L.style);
   }
+}
+
+/* outline of the visible water: the levee's edge hides the near margin */
+function riverPath() {
+  const R = RIVER;
+  const a = projPoint(R.x0, 0, R.near), b = projPoint(R.x1, 0, R.near);
+  const c = projPoint(R.x1, R.y, R.far), d = projPoint(R.x0, R.y, R.far);
+  if (!a || !b || !c || !d) return null;
+  ctx.beginPath();
+  ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]);
+  ctx.closePath();
+  return [d[1], a[1], c[1]];
+}
+
+const CURRENT_A = [0.99, 0.8, 0.52];     // near, middle, far
+function drawRiver(t) {
+  bv = view.compact ? BR_VIEW.compact : BR_VIEW.wide;
+  bvs = Math.sin(bv.yaw); bvc = Math.cos(bv.yaw);
+  ctx.save();
+  const edge = riverPath();
+  if (!edge) { ctx.restore(); return; }
+  ctx.clip();
+  const hy = halfH - focal * Math.tan(CAM.pitch + par.pitch);
+  const depth = Math.max(30, focal * (CAM.y - RIVER.y) / 210);
+  const g = ctx.createLinearGradient(0, hy, 0, hy + depth);
+  g.addColorStop(0, '#1f346a');
+  g.addColorStop(.22, '#172a5a');
+  g.addColorStop(.55, '#0e1c42');
+  g.addColorStop(1, '#0a1430');
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = g;
+  ctx.fillRect(0, hy - 4, W, Math.max(edge[0], edge[1]) - hy + 40);
+
+  /* the reach upstream to the right slips into the same mist as the end of the yard */
+  const mist = ctx.createLinearGradient(W * .42, 0, W * .86, 0);
+  mist.addColorStop(0, 'rgba(12,22,50,0)');
+  mist.addColorStop(1, 'rgba(12,22,50,.8)');
+  ctx.fillStyle = mist;
+  ctx.fillRect(0, hy - 4, W, Math.max(edge[0], edge[1]) - hy + 40);
+
+  /* current lines */
+  for (let b = 0; b < 3; b++) {
+    ctx.beginPath();
+    for (const c of currents) {
+      if (c.b !== b) continue;
+      const span = 420 + (c.z - RIVER.near) * 2.6;                  // wraps well outside the frame
+      const x0 = (c.z - CAM.z) * .42 - 90;
+      const x = x0 + ((c.x * span + c.v * t) % span);
+      const m = c.bow + .5 * Math.sin(t * .5 + c.ph);
+      pathSeg(x, RIVER.y, c.z, x + c.len * .5, RIVER.y, c.z + m);
+      pathSeg(x + c.len * .5, RIVER.y, c.z + m, x + c.len, RIVER.y, c.z);
+    }
+    strokeStyled('current', 1, CURRENT_A[b]);
+  }
+
+  ctx.globalCompositeOperation = 'lighter';
+  /* moonlight: a broken path of light on the water below the moon, brighter near full */
+  const lit = .45 + .55 * (1 - Math.cos(moonPhase * Math.PI * 2)) / 2;
+  const az = view.compact ? MOON.azCompact : MOON.az, mx = Math.sin(az), mz = Math.cos(az);
+  const dn = (RIVER.near - CAM.z) / mz, df = (RIVER.far - CAM.z) / mz;
+  ctx.fillStyle = '#c4d6ff';
+  for (const s of glints) {
+    const d = dn * Math.pow(df / dn, s.q);
+    const p = projPoint(CAM.x + mx * d, RIVER.y, CAM.z + mz * d);
+    if (!p) continue;
+    const tw = REDUCED ? .6 : .5 + .5 * Math.sin(t * s.sp + s.ph);
+    const spread = focal * (3 + d * .017) / p[2] , w = (2 + 7 * s.w) * (.45 + .55 * (1 - s.q)) * (H / 900);
+    ctx.globalAlpha = lit * (.12 + .5 * tw * tw) * (1 - .55 * Math.abs(s.o));
+    ctx.fillRect(p[0] + s.o * spread - w, p[1], w * 2, 1.15);
+  }
+
+  /* the pylons' gold and the lamps' white, drawn down into the water and broken by it */
+  const gold = brPower(1.75, .9);
+  for (const tu of [0, BR.span]) {
+    for (let j = 0; j < 34; j++) {
+      const q = (j + .5) / 34, y = q * BR.top;
+      const p = brP(tu, 0, -y);
+      if (!p) break;
+      const wob = REDUCED ? 0 : Math.sin(t * 1.5 + j * 1.9 + tu) * (.6 + q * 2.4) + Math.sin(t * .7 + j * .8) * q * 2;
+      const w = focal * bv.s * (2.2 + 1.6 * q) / p[2] * (.75 + .35 * Math.sin(j * 5.1 + t * 1.1));
+      ctx.globalAlpha = gold * brFade(p[2]) * (.24 + .5 * q * q) * (.72 + .28 * Math.sin(t * 2.1 + j * 2.7));
+      ctx.fillStyle = '#ffa63d';
+      ctx.fillRect(p[0] - w + wob, p[1], w * 2, 1.7);
+    }
+    const r = brP(tu, 0, -BR.top - 2);
+    if (r) {
+      ctx.globalAlpha = .3 * gold * brBlink(t, tu);
+      ctx.drawImage(GLOW_RED, r[0] - 4, r[1] - 12, 8, 24);
+    }
+  }
+  for (const l of bridge.lamps) {
+    if (l.s < -20) continue;
+    const p = brP(l.s, l.side * 12.5, -(deckY(l.s) + 10.4));
+    if (!p) continue;
+    const s = Math.max(1.6, focal * bv.s * .85 / p[2]);
+    const h = s * (7.5 + (REDUCED ? 0 : 1.2 * Math.sin(t * 2 + l.ph)));
+    ctx.globalAlpha = .55 * brFade(p[2]) * brPower(1.1 + unit((l.s + 420) / 1220) * .8, .12);
+    ctx.drawImage(GLOW_WHITE, p[0] - s, p[1] - h, s * 2, h * 2);
+  }
+  for (const l of shoreLights) {
+    const p = projPoint(l.x, RIVER.y - 4, l.z);
+    if (!p) continue;
+    ctx.globalAlpha = l.i * .5;
+    ctx.drawImage(GLOWS[l.kind], p[0] - 1.6, p[1] - 1, 3.2, 11 * H / 900);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();
+
+  for (const l of shoreLights) {
+    const p = projPoint(l.x, l.y, l.z);
+    if (!p) continue;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = l.i * (REDUCED ? 1 : .85 + .15 * Math.sin(t * 1.3 + l.ph));
+    ctx.drawImage(GLOWS[l.kind], p[0] - 2.6, p[1] - 2.6, 5.2, 5.2);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  drawShore([leveeTrees]);
+
+  /* levee: a coping line and its joints along the yard's back edge */
+  for (let x = RIVER.x0; x < 900; x += 60) {
+    ctx.beginPath();
+    pathSeg(x, .02, RIVER.near, x + 60, .02, RIVER.near);
+    pathSeg(x, .02, RIVER.near - 3.4, x + 60, .02, RIVER.near - 3.4);
+    if (x < 480) for (let k = x; k < x + 60; k += 7.5) pathSeg(k, .02, RIVER.near - 3.4, k, .02, RIVER.near);
+    strokeStyled('levee', 1, Math.max(.25, 1 - x / 900));
+  }
+}
+const brBlink = (t, tu) => REDUCED ? .9 : .3 + .7 * Math.pow(.5 + .5 * Math.sin(t * 2.2 + tu), 2);
+
+/* ---- the bridge itself ---- */
+
+/* half-widths of a pylon along the deck (a) and across it (b), by height */
+const PYLON = [[21, 2.65, 1.8], [44, 2.4, 1.7], [62, 2.15, 1.6], [66.5, 2.2, 1.6], [70.4, 3.05, 1.75], [73.4, 3.3, 1.8], [BR.top, 3.0, 1.7]];
+const PYLON_GOLD = [[0, .5], [.16, .3], [.42, .2], [.7, .5], [.9, .92], [1, .8]];
+const camBr = [0, 0];                     // camera on the bridge's plan axes
+
+function pylonFace(tu, face, k, gold) {
+  const near = [], far = [];
+  for (const [y, a, b] of PYLON) {
+    if (face === 'v') { near.push([tu - a, -b, y]); far.push([tu + a, -b, y]); }
+    else { near.push([tu + k * a, -b, y]); far.push([tu + k * a, b, y]); }
+  }
+  const outline = near.concat(far.reverse());
+  const lo = brP(tu, 0, PYLON[0][0]), hi = brP(tu, 0, BR.top);
+  if (!lo || !hi) return;
+  brPanel(outline, face === 'v' ? '#1b2a47' : '#111c34', 1);
+  const g = ctx.createLinearGradient(0, lo[1], 0, hi[1]);
+  const dim = face === 'v' ? 1 : .55;
+  for (const [q, a] of PYLON_GOLD) g.addColorStop(q, `rgba(255,${Math.round(190 + 22 * q)},${Math.round(98 + 44 * q)},${(a * dim * gold).toFixed(3)})`);
+  ctx.globalAlpha = .82;
+  ctx.fillStyle = g;
+  ctx.fill();
+  strokeStyled('bridge', 1, .8 + .15 * gold);
+}
+
+function drawPylon(tu, t) {
+  const gold = brPower(1.75 + (tu ? .2 : 0), .8);
+  const k = camBr[0] < tu ? -1 : 1;
+  /* pier below the deck, with a haunch taking the edge girders */
+  const y1 = BR.deck - BR.girder;
+  brPanel([[tu + k * 2.9, -3, 0], [tu + k * 2.9, 3, 0], [tu + k * 2.9, 2.9, y1], [tu + k * 2.9, -2.9, y1]], '#0f1a31', 1, 'bridgeDim');
+  brPanel([[tu - 2.9, -3, 0], [tu + 2.9, -3, 0], [tu + 2.9, -2.9, y1], [tu - 2.9, -2.9, y1]], '#18263f', 1, 'bridgeDim');
+  /* haunched cap reaching out to the edge girders */
+  brPanel([[tu + k * 2.4, -2.9, y1 - 3.4], [tu + k * 2.4, 2.9, y1 - 3.4], [tu + k * 2.4, 13, y1], [tu + k * 2.4, -13, y1]], '#121e37', 1, 'bridgeDim');
+  brPanel([[tu - 2.4, -2.9, y1 - 3.4], [tu + 2.4, -2.9, y1 - 3.4], [tu + 2.4, -13, y1], [tu - 2.4, -13, y1]], '#1a2943', 1, 'bridgeDim');
+  return function above() {
+    pylonFace(tu, 'u', k, gold);
+    pylonFace(tu, 'v', k, gold);
+    ctx.beginPath();
+    for (const e of [-.42, .42]) brSeg(tu + e * 2.6, -1.82, 24, tu + e * 2.15, -1.62, 64);       // recessed centre panel
+    brSeg(tu - 3.3, -1.8, 73.4, tu + 3.3, -1.8, 73.4);
+    strokeStyled('bridgeDim', 1, 1);
+    /* cap: railed platform and the beacon mast */
+    ctx.beginPath();
+    for (const v of [-2.1, 2.1]) {
+      brSeg(tu - 3.4, v, BR.top + 1.2, tu + 3.4, v, BR.top + 1.2);
+      for (const u of [-3.4, -1.1, 1.1, 3.4]) brSeg(tu + u, v, BR.top, tu + u, v, BR.top + 1.2);
+    }
+    brSeg(tu, 0, BR.top, tu, 0, BR.top + 3);
+    strokeStyled('bridge', 1, .75);
+    const head = brP(tu, 0, BR.top - 4), b = brP(tu, 0, BR.top + 3.2);
+    if (!head || !b) return;
+    ctx.globalCompositeOperation = 'lighter';
+    const r = focal * bv.s * 15 / head[2];
+    ctx.globalAlpha = .3 * gold;
+    ctx.drawImage(GLOW_SODIUM, head[0] - r, head[1] - r, r * 2, r * 2);
+    const i = brBlink(t, tu), s = Math.max(4, focal * bv.s * 3 / b[2]);
+    ctx.globalAlpha = i;
+    ctx.drawImage(GLOW_RED, b[0] - s, b[1] - s, s * 2, s * 2);
+    ctx.globalCompositeOperation = 'source-over';
+  };
+}
+
+/* one leaning plane of stays. Gold light catches them at the saddle and fades down the fan
+   to the cool steel of the yard */
+function drawStays(side) {
+  for (const f of bridge.stays) {
+    if (f.side !== side) continue;
+    const a = brP(f.tu, side, BR.top - 3), b = brP(f.tu, side * BR.half, BR.deck);
+    if (!a || !b) continue;
+    const gold = brPower(1.75 + (f.tu ? .2 : 0), .8), k = brFade(a[2]) * (side < 0 ? 1 : .62);
+    const g = ctx.createLinearGradient(0, a[1], 0, b[1]);
+    const mix = (c, w) => c.map((v, i) => Math.round(w[i] + (v - w[i]) * gold)).join(',');
+    g.addColorStop(0, `rgba(${mix([255, 224, 150], [176, 196, 236])},.95)`);
+    g.addColorStop(.3, `rgba(${mix([246, 222, 168], [176, 196, 236])},.72)`);
+    g.addColorStop(.75, 'rgba(196,212,244,.5)');
+    g.addColorStop(1, 'rgba(178,202,250,.44)');
+    ctx.beginPath();
+    for (const l of f.lines) brSeg(l[0], l[1], l[2], l[3], l[4], l[5]);
+    ctx.strokeStyle = g;
+    ctx.lineWidth = side < 0 ? 1 : .8;
+    ctx.globalAlpha = k;
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  for (const l of bridge.ties) if (l[6] === side) brSeg(l[0], l[1], l[2], l[3], l[4], l[5]);
+  strokeStyled('bridgeDim', 1, .45);
+}
+
+function drawPier(p) {
+  const k = camBr[0] < p.s ? -1 : 1, w = p.w, top = deckY(p.s) - BR.girder;
+  deckUV(p.s, 0, _uv);
+  const a = p.s < -BR.side ? (-BR.side - p.s) / 582 : 0, ca = Math.cos(a), sa = Math.sin(a);
+  const cu = _uv[0], cv = _uv[1];
+  const at = (du, dv, y) => [cu + du * ca + dv * sa, cv - du * sa + dv * ca, y];
+  brW(cu, cv, 0, _bw);
+  const foot = _bw[2] < RIVER.near ? -RIVER.y / bv.s : 0;            // the yard-side piers stand on land
+  const base = brP(cu, cv, foot);
+  if (!base || base[0] < -200 || base[0] > W + 200) return;
+  const m = brFade(base[2]), cap = p.big ? 4.2 : 2.4;
+  const slab = (v0, v1, y0, y1) => {
+    brPanel([at(k * w, v0, y0), at(k * w, v1, y0), at(k * w, v1, y1), at(k * w, v0, y1)], '#101b33', 1, 'bridgeDim', m);
+    brPanel([at(-w, v0, y0), at(w, v0, y0), at(w, v0, y1), at(-w, v0, y1)], '#17243d', 1, 'bridgeDim', m);
+  };
+  slab(4.4, 8.6, foot, top - cap);
+  slab(-8.6, -4.4, foot, top - cap);
+  slab(-14.2, 14.2, top - cap, top);
+}
+
+function drawDeck() {
+  /* project the four edges once */
+  const near = [], low = [], far = [], rail = [], railF = [];
+  for (const s of bridge.deck) {
+    const y = deckY(s);
+    deckUV(s, -BR.half - 1.4, _uv);
+    const n = brP(_uv[0], _uv[1], y), l = brP(_uv[0], _uv[1], y - BR.girder), r = brP(_uv[0], _uv[1], y + 1.1);
+    deckUV(s, BR.half + 1.4, _uv);
+    const f = brP(_uv[0], _uv[1], y), rf = brP(_uv[0], _uv[1], y + 1.1), fl = brP(_uv[0], _uv[1], y - BR.girder);
+    if (!n || !l || !f || !r || !rf || !fl) continue;
+    near.push(n); low.push(l); far.push(CAM.y > RIVER.y + bv.s * y ? f : fl); rail.push(r); railF.push(rf);
+  }
+  if (near.length < 2) return;
+  const band = (a, b, fill, alpha) => {
+    ctx.beginPath();
+    a.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    for (let i = b.length - 1; i >= 0; i--) ctx.lineTo(b[i][0], b[i][1]);
+    ctx.closePath();
+    ctx.globalAlpha = alpha; ctx.fillStyle = fill; ctx.fill();
+  };
+  const line = (a, style, mul) => {
+    ctx.beginPath();
+    a.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    strokeStyled(style, 1, mul);
+  };
+  line(railF, 'bridgeDim', .7);
+  band(CAM.y > RIVER.y + bv.s * BR.deck ? near : low, far, '#0e1930', 1);
+  line(far, 'bridgeDim', .8);
+  return function front() {
+    band(near, low, '#22334f', 1);
+    line(near, 'bridge', 1);
+    line(low, 'bridgeDim', 1);
+    line(rail, 'bridgeDim', 1);
+    ctx.beginPath();
+    for (const [u, side] of bridge.lugs) if (side < 0) brSeg(u - .9, -BR.half - 1.5, deckY(u) - .1, u + .9, -BR.half - 1.5, deckY(u) - BR.girder);
+    strokeStyled('bridge', 1, .6);
+  };
+}
+
+function drawLamps(side, t) {
+  ctx.beginPath();
+  for (const l of bridge.lamps) {
+    if (l.side !== side) continue;
+    const y = deckY(l.s);
+    deckUV(l.s, side * (BR.half + .9), _uv);
+    const u = _uv[0], v = _uv[1];
+    brSeg(u, v, y, u, v, y + 10);
+    brSeg(u, v, y + 10, u, v - side * 2.4, y + 10.8);
+  }
+  strokeStyled('bridgeDim', 1, .75);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const l of bridge.lamps) {
+    if (l.side !== side) continue;
+    deckUV(l.s, side * (BR.half + .9), _uv);
+    const p = brP(_uv[0], _uv[1] - side * 2.4, deckY(l.s) + 10.6);
+    if (!p || p[0] < -20 || p[0] > W + 20) continue;
+    const on = brPower(1.1 + unit((l.s + 420) / 1220) * .8, .12);
+    const s = Math.max(2.1, focal * bv.s * 2.1 / p[2]);
+    ctx.globalAlpha = on * brFade(p[2]) * (REDUCED ? .8 : .76 + .06 * Math.sin(t * 1.9 + l.ph));
+    ctx.drawImage(GLOW_WHITE, p[0] - s, p[1] - s, s * 2, s * 2);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/* US 67 at night: white coming, red going */
+function drawTraffic(t) {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const c of bridge.cars) {
+    const s = -430 + (((c.s + c.dir * c.v * t) % 1230) + 1230) % 1230, y = deckY(s) + .9, len = c.truck ? 14 : 4.4;
+    deckUV(s, c.lane, _uv);
+    const nose = brP(_uv[0], _uv[1], y);
+    deckUV(s - c.dir * len, c.lane, _uv);
+    const tail = brP(_uv[0], _uv[1], y);
+    if (!nose || !tail || nose[0] < -20 || nose[0] > W + 20) continue;
+    const toward = nose[2] < tail[2], k = brFade(nose[2]), r = Math.max(1.7, focal * bv.s * 1.4 / nose[2]);
+    ctx.globalAlpha = k * (toward ? .95 : .28);
+    ctx.drawImage(GLOW_WHITE, nose[0] - r, nose[1] - r, r * 2, r * 2);
+    ctx.globalAlpha = k * (toward ? .3 : .95);
+    ctx.drawImage(GLOW_RED, tail[0] - r, tail[1] - r, r * 2, r * 2);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/* ---- the tow ---- */
+
+/* A line-haul tow bound downriver, in metres: nine covered hopper barges lashed three wide
+   and three long, and the towboat faced up behind them. Local axes: x toward the head of
+   the tow, y up from the water, z across (negative is the yard's side). Hull figures are
+   the common 195 x 35 x 12 ft jumbo hopper loaded to 9 ft: 3 ft of side above the water, a
+   27 ft 6 in raked bow on the lead barges and square ends behind them, 4-5 ft coamings,
+   eight arched fibreglass covers that telescope over one another. */
+const TOW_PAINT = {
+  hull:  [[9, 14, 26], [38, 49, 70]],   deck:  [[9, 14, 25], [31, 41, 60]],
+  coam:  [[11, 18, 32], [52, 67, 94]],  cover: [[20, 30, 50], [96, 115, 148]],
+  rust:  [[50, 14, 25], [150, 44, 60]], house: [[22, 32, 52], [108, 126, 158]],
+  stack: [[9, 12, 21], [40, 46, 62]],   roof:  [[13, 20, 35], [58, 73, 100]]
+};
+const TOW_INK = { pale: '214,226,255', cool: '176,198,246', red: '255,92,100', lamp: '255,214,150' };
+
+/* face: outline, outward normal, paint, ink and its strength; d = line work and glass lying
+   on the face, each with the smallest scale (px per metre) worth drawing it at */
+function towFace(list, p, n, paint, ink, a) {
+  const l = Math.hypot(n[0], n[1], n[2]) || 1;
+  n = n.map(v => v / l);
+  const [dark, lit] = TOW_PAINT[paint];
+  const s = Math.min(1, .16 + .9 * Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]));
+  const f = { p, n, rgb: dark.map((v, i) => v + (lit[i] - v) * s), css: [], ink: ink || 'pale', a: a === undefined ? .5 : a, d: [] };
+  list.push(f);
+  return f;
+}
+/* a house or trunk standing on [x0,x1] x [-z,z]; the top may be drawn in or raked. Only the
+   faces the yard can ever see are built: near side, after end, top */
+function towBlock(list, x0, x1, z, y0, y1, paint, o) {
+  o = o || {};
+  const a0 = x0 + (o.aft || 0), a1 = x1 + (o.fore || 0), zt = z - (o.in || 0), za = o.z0 === undefined ? -z : o.z0, zb = o.z1 === undefined ? z : o.z1;
+  const n0 = za + (o.in || 0), n1 = zb - (o.in || 0);
+  return {
+    end: towFace(list, [[x0, y0, za], [x0, y0, zb], [a0, y1, n1], [a0, y1, n0]], [-1, (o.aft || 0) / (y1 - y0), 0], paint, o.ink, o.a),
+    side: towFace(list, [[x0, y0, za], [x1, y0, za], [a1, y1, n0], [a0, y1, n0]], [0, (o.in || 0) / (y1 - y0), -1], paint, o.ink, o.a),
+    top: towFace(list, [[a0, y1, n0], [a1, y1, n0], [a1, y1, n1], [a0, y1, n1]], [0, 1, 0], o.top || 'roof', o.ink, o.a),
+    zt
+  };
+}
+const towLine = (f, p, a, min, ink, close) => { f.d.push({ p, a, min: min || 0, ink: ink || 'cool', close }); };
+const towGlass = (f, x0, x1, y0, y1, z, lit, min) => {
+  f.d.push({ p: [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], a: lit ? .8 : .45, min: min || 1.6, ink: lit ? 'lamp' : 'cool', close: true, fill: lit ? '#d99a4e' : '#0b1830', fa: lit ? .62 : .9 });
+};
+
+const BARGE = { l: 29.7, b: 5.33, deck: .95, coam: 2.5, rise: 1.75, strips: 6 };
+function buildBarge(rake, rust) {
+  const B = BARGE, F = [], cA = -B.l + 2, cB = rake ? B.l - 9.6 : B.l - 2, bow = rake ? 1.32 : B.deck;
+  const kn = rake ? B.l - 8.4 : B.l;
+  /* hull: the raked bow lifts a little to its headlog */
+  towFace(F, [[-B.l, 0, -B.b], [-B.l, 0, B.b], [-B.l, B.deck, B.b], [-B.l, B.deck, -B.b]], [-1, 0, 0], 'hull', 'cool', .5);
+  const side = towFace(F, rake
+    ? [[-B.l, 0, -B.b], [-B.l, B.deck, -B.b], [kn, B.deck, -B.b], [B.l, bow, -B.b], [B.l, .42, -B.b], [B.l - 2.6, 0, -B.b]]
+    : [[-B.l, 0, -B.b], [-B.l, B.deck, -B.b], [B.l, B.deck, -B.b], [B.l, 0, -B.b]], [0, 0, -1], 'hull', 'pale', .55);
+  towLine(side, [[-B.l, B.deck * .55, -B.b], [B.l - (rake ? .4 : 0), B.deck * .6, -B.b]], .3, 3);          // rub rail
+  for (let x = -B.l + 7.4; x < kn; x += 7.4) towLine(side, [[x, .05, -B.b], [x, B.deck, -B.b]], .26, 2.4);   // plating seams
+  const deck = towFace(F, [[-B.l, B.deck, -B.b], [kn, B.deck, -B.b], [B.l, bow, -B.b], [B.l, bow, B.b], [kn, B.deck, B.b], [-B.l, B.deck, B.b]], [0, 1, 0], 'deck', 'cool', .4);
+  for (const z of [-3.4, 3.4]) towLine(deck, [[cB + .4, B.deck, z], [B.l - .3, bow, z]], .25, 3);
+  /* timberheads and kevels where the lashings make fast */
+  for (const x of [-B.l + 1, -B.l + 8, 0, kn - 7, B.l - 1.2]) towLine(deck, [[x, B.deck, -B.b + .35], [x, B.deck + .75, -B.b + .35]], .7, 2, 'pale');
+  /* coaming: a steel wall with a bracket at every frame */
+  const cz = B.b - .95;
+  const c = towBlock(F, cA, cB, cz, B.deck, B.coam, 'coam', { ink: 'cool', a: .5 });
+  c.side.ribs = [];
+  for (let x = cA + 1.25, i = 0; x < cB - .4; x += 1.25, i++) c.side.ribs.push([x, i % 4 === 0 ? 0 : i % 2 === 0 ? 1 : 2]);
+  towLine(c.side, [[cA, B.coam - .28, -cz], [cB, B.coam - .28, -cz]], .4, 2.6);
+  F.pop();                                                                        // the covers close the top
+  /* covers: an arch, hipped down at both ends */
+  const arch = (k, up) => {
+    const out = [];
+    for (let i = 0; i <= B.strips; i++) {
+      const q = Math.PI * i / B.strips;
+      out.push([B.coam + Math.pow(Math.sin(q), .82) * B.rise * k + up, -(cz + .18) * Math.cos(q)]);
+    }
+    return out;
+  };
+  const paint = rust ? 'rust' : 'cover', ink = rust ? 'red' : 'pale';
+  const full = arch(1, 0), low = arch(.34, 0), high = arch(1, .16), a1 = cA + 2.4, b1 = cB - 2.4;
+  const strip = (x0, p, x1, q, i, a) => {
+    const j = Math.max(0, i - 1), k = .14, e = (c, m) => c[i][m] + (c[j][m] - c[i][m]) * k;      // tucked under its nearer neighbour
+    const v = [[x0, e(p, 0), e(p, 1)], [x1, e(q, 0), e(q, 1)], [x1, q[i + 1][0], q[i + 1][1]], [x0, p[i + 1][0], p[i + 1][1]]];
+    const dx = x1 - x0, dy = (q[i][0] + q[i + 1][0] - p[i][0] - p[i + 1][0]) / 2, ey = p[i + 1][0] - p[i][0], ez = p[i + 1][1] - p[i][1];
+    return towFace(F, v, [-dy * ez, dx * ez, -dx * ey], paint, ink, a);
+  };
+  const lid = towFace(F, [[cA, B.coam, -cz], ...low.map(p => [cA, p[0], p[1]]), [cA, B.coam, cz]], [-1, 0, 0], paint, ink, .4);
+  towLine(lid, [[cA, B.coam + .06, -cz], [cA, B.coam + .06, cz]], .3, 3);
+  for (let i = B.strips - 1; i >= 0; i--) { strip(b1, full, cB, low, i, 0); strip(a1, full, b1, full, i, 0); }
+  for (let i = B.strips - 1; i >= 0; i--) strip(cA, low, a1, full, i, 0);
+  const n = 8, len = (b1 - a1) / n;
+  for (let s = n - 1; s >= 0; s--) if (s % 2) for (let i = B.strips - 1; i >= 0; i--) strip(a1 + s * len - .2, high, a1 + (s + 1) * len + .2, high, i, 0).min = 4.2;
+  /* cover line work: section laps, then ribs between them as the scale allows */
+  const arcs = [];
+  for (let s = 0; s <= n; s++) for (const o of s === 0 || s === n ? [0] : [-.2, .2]) arcs.push({ x: a1 + s * len + (s % 2 ? -Math.abs(o) : Math.abs(o)), p: s === 0 || s === n ? full : high, lv: 0 });
+  for (let s = 0; s < n; s++) for (let k = 1; k < 6; k++) arcs.push({ x: a1 + (s + k / 6) * len, p: s % 2 ? high : full, lv: k === 3 ? 1 : 2 });
+  const hips = [];
+  for (const [xe, xf] of [[cA, a1], [cB, b1]]) for (const i of [1, 2, 3, 4, 5]) hips.push([[xe, low[i][0], low[i][1]], [xf, full[i][0], full[i][1]]]);
+  /* outward normal of each strip of the arch, to find how far over the crown the eye can see */
+  const turn = [];
+  for (let i = 0; i < B.strips; i++) turn.push([full[i], full[i + 1][1] - full[i][1], -(full[i + 1][0] - full[i][0])]);
+  return { F, turn, arcs, hips, eave: [[cA, low[0][0], low[0][1]], [cB, low[0][0], low[0][1]]], ends: [low.map(p => [cA, p[0], p[1]]), low.map(p => [cB, p[0], p[1]])], ink, crown: [[cA, low[3][0], 0], [a1, full[3][0] + .1, 0], [b1, full[3][0] + .1, 0], [cB, low[3][0], 0]] };
+}
+
+function buildTowboat() {
+  const F = [], W0 = 6.3;
+  /* hull with a square, slightly tucked stern, black below a pale guard */
+  const h = towBlock(F, -22, 20.5, W0, 0, 1.55, 'hull', { top: 'deck', ink: 'pale', a: .62, aft: -.5 });
+  towLine(h.side, [[-22.3, 1.05, -W0], [20.5, 1.05, -W0]], .45, 2);
+  towLine(h.end, [[-22.3, 1.05, -W0], [-22.3, 1.05, W0]], .45, 2);
+  /* push knees: two steel towers bearing on the barges, rungs up their backs */
+  for (const z of [3.3, -4.9]) {
+    const k = towBlock(F, 20.3, 21.9, 0, .4, 6.1, 'stack', { z0: z, z1: z + 1.6, ink: 'pale', a: .6 });
+    for (let y = 1.2; y < 6; y += .7) towLine(k.end, [[20.3, y, z + .3], [20.3, y, z + 1.3]], .5, 3);
+  }
+  /* main deck: engine room, galley, deckhands' quarters */
+  const m = towBlock(F, -17.5, 16.4, 5.1, 1.55, 4.35, 'house', { a: .6 });
+  const z1 = -5.12;
+  [-15.2, -12.6, -9.2, -5.4, -2.6, .4, 5.2, 8, 12.6].forEach((x, i) => towGlass(m.side, x, x + 1.05, 2.75, 3.7, z1, [1, 0, 1, 1, 0, 1, 1, 0, 1][i]));
+  for (const x of [-11, -7, 3, 10.4, 14.4]) towLine(m.side, [[x, 1.6, z1], [x, 3.75, z1], [x + .95, 3.75, z1], [x + .95, 1.6, z1]], .5, 2.4, 'cool');   // doors
+  for (const z of [-3.4, -.55, 2.3]) m.end.d.push({ p: [[-17.52, 2.6, z], [-17.52, 2.6, z + 1.1], [-17.52, 3.6, z + 1.1], [-17.52, 3.6, z]], a: .7, min: 1.6, ink: 'lamp', close: true, fill: '#d99a4e', fa: .55 });
+  /* boiler deck overhang with its red edge */
+  const o1 = towBlock(F, -18.6, 17.4, 5.9, 4.35, 4.7, 'house', { a: .55, top: 'deck' });
+  towLine(o1.side, [[-18.6, 4.42, -5.92], [17.4, 4.42, -5.92]], .95, 0, 'red');
+  towLine(o1.end, [[-18.62, 4.42, -5.9], [-18.62, 4.42, 5.9]], .95, 0, 'red');
+  /* second deck: crew cabins forward, stacks and the skiff on the open deck aft */
+  const s = towBlock(F, -3.2, 15.6, 4.5, 4.7, 7.2, 'house', { a: .6 });
+  [-1.8, .9, 3.6, 7, 9.7, 12.6].forEach((x, i) => towGlass(s.side, x, x + 1.05, 5.75, 6.65, -4.52, [1, 0, 1, 1, 0, 1][i]));
+  const o2 = towBlock(F, -4.2, 16.5, 5.2, 7.2, 7.5, 'house', { a: .55, top: 'deck' });
+  towLine(o2.side, [[-4.2, 7.26, -5.22], [16.5, 7.26, -5.22]], .95, 0, 'red');
+  towLine(o2.end, [[-4.22, 7.26, -5.2], [-4.22, 7.26, 5.2]], .8, 0, 'red');
+  /* captain's deck, then the pilothouse: raked glass all the way round under a deep brow */
+  const c = towBlock(F, 3.4, 14.6, 3.9, 7.5, 9.8, 'house', { a: .6, aft: .9 });
+  [6, 8.8, 11.6].forEach((x, i) => towGlass(c.side, x, x + 1.05, 8.45, 9.3, -3.92, i !== 1));
+  const p = towBlock(F, 6, 13.6, 3.4, 9.8, 12.2, 'house', { a: .7, in: -.25, aft: -.3, fore: .3 });
+  for (let i = 0; i < 5; i++) { const x = 6.25 + i * 1.46; towGlass(p.side, x, x + 1.26, 10.75, 11.95, -3.58, true, 0); }
+  for (let i = 0; i < 4; i++) { const z = -3.2 + i * 1.62; p.end.d.push({ p: [[5.85, 10.75, z], [5.85, 10.75, z + 1.4], [5.74, 11.95, z + 1.4], [5.74, 11.95, z]], a: .8, min: 0, ink: 'lamp', close: true, fill: '#d99a4e', fa: .55 }); }
+  const r = towBlock(F, 5, 14.7, 4.3, 12.2, 12.5, 'house', { a: .7 });
+  towLine(r.side, [[5, 12.24, -4.32], [14.7, 12.24, -4.32]], .95, 0, 'red');
+  /* stacks, drawn nearest last */
+  for (const z of [1.5, -4.3]) {
+    const k = towBlock(F, -10.6, -7.6, 0, 4.7, 9.7, 'stack', { z0: z, z1: z + 2.8, in: .22, aft: .25, fore: -.25, ink: 'pale', a: .62 });
+    for (const y of [8.7, 9.2]) { const q = (y - 4.7) / 5;
+      towLine(k.side, [[-10.6 + .25 * q, y, z + .22 * q], [-7.6 - .25 * q, y, z + .22 * q]], .95, 0, 'red');
+      towLine(k.end, [[-10.6 + .25 * q, y, z + .22 * q], [-10.6 + .25 * q, y, z + 2.8 - .22 * q]], .85, 0, 'red'); }
+  }
+  /* open line work: rails, mast, exhaust elbows, skiff davit */
+  const L = [], rail = (y, x0, x1, z, min) => {
+    L.push({ p: [[x0, y + 1.05, -z], [x1, y + 1.05, -z]], a: .55, min }, { p: [[x0, y + .55, -z], [x1, y + .55, -z]], a: .3, min: min + 1 });
+    L.push({ p: [[x0, y + 1.05, -z], [x0, y + 1.05, z]], a: .5, min });
+    for (let x = x0; x <= x1 + .01; x += (x1 - x0) / Math.round((x1 - x0) / 2.2)) L.push({ p: [[x, y, -z], [x, y + 1.05, -z]], a: .42, min: min + .4 });
+  };
+  rail(1.55, -21.8, -17.6, 6.1, 1.8);
+  rail(4.7, -18.4, -3.4, 5.8, 1.6);
+  rail(7.5, -4, 3.2, 5.1, 1.6);
+  rail(9.8, 4.6, 14.4, 3.95, 2.4);
+  L.push({ p: [[-1.4, 4.7, -4.9], [2.8, 7.5, -4.9]], a: .5, min: 2 }, { p: [[3, 7.5, -4.4], [6, 9.8, -4.1]], a: .5, min: 2 });            // stairs
+  for (const z of [2.9, -2.9]) L.push({ p: [[-9.1, 9.7, z], [-9.1, 10.5, z], [-10.1, 10.9, z]], a: .7, min: 1 });
+  L.push({ p: [[9.2, 12.5, -1.1], [9.8, 16.2, 0], [9.2, 12.5, 1.1]], a: .7, min: 0 }, { p: [[10.6, 12.5, 0], [9.8, 16.2, 0]], a: .6, min: 0 },
+    { p: [[9.4, 14.2, -.7], [9.4, 14.2, .7]], a: .5, min: 1.8 }, { p: [[6.2, 12.5, 3.2], [6.2, 17.4, 3.2]], a: .4, min: 1.4 }, { p: [[13.6, 12.5, -3.4], [13.6, 16.6, -3.4]], a: .4, min: 1.4 });
+  L.push({ p: [[-15.2, 4.7, -3.2], [-15.2, 8.1, -3.2], [-18.6, 8.5, -3.2], [-18.6, 6.9, -3.2]], a: .7, min: 1, ink: 'lamp' });
+  L.push({ p: [[-20.6, 6.4, -3.9], [-14, 6.4, -3.9], [-12.6, 6.9, -3.2], [-14, 6.4, -2.4], [-20.6, 6.4, -2.4], [-20.6, 6.4, -3.9], [-19.9, 5.5, -3.2], [-14.4, 5.5, -3.2], [-12.6, 6.9, -3.2]], a: .6, min: 1.6 });
+  return { F, L };
+}
+
+/* place, scale and fog of the unit being drawn */
+let twx = 0, twz = 0, tws = 1, twq = 0, twf = 1;
+function towP(v) { return projPoint(twx + tws * v[0], RIVER.y + tws * v[1], twz + tws * v[2]); }
+function towPath(p, close) {
+  for (let i = 0; i < p.length; i++) {
+    const q = towP(p[i]);
+    if (!q) return;
+    if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]);
+  }
+  if (close) ctx.closePath();
+}
+/* line work batches: one stroke per ink and strength */
+let towBatch = new Map();
+function towInk(p, ink, a, close) {
+  const k = ink + '|' + Math.round(a * 20);
+  let b = towBatch.get(k);
+  if (!b) towBatch.set(k, b = []);
+  b.push([p, close]);
+}
+function towFlush() {
+  for (const [k, list] of towBatch) {
+    const [ink, a] = k.split('|');
+    ctx.beginPath();
+    for (const [p, close] of list) towPath(p, close);
+    ctx.strokeStyle = 'rgb(' + TOW_INK[ink] + ')';
+    ctx.globalAlpha = Math.min(1, a / 20 * twf);
+    ctx.stroke();
+  }
+  towBatch.clear();
+}
+function towFaces(faces, scale, batch) {
+  const cx = (CAM.x - twx) / tws, cy = (CAM.y - RIVER.y) / tws, cz = (CAM.z - twz) / tws;
+  for (const f of faces) {
+    if (f.min > scale) continue;
+    const p = f.p[0];
+    if (f.n[0] * (cx - p[0]) + f.n[1] * (cy - p[1]) + f.n[2] * (cz - p[2]) <= 0) continue;
+    let css = f.css[twq];
+    if (!css) {                                          // distance fades paint toward the water, never to glass
+      const q = twq / 10;
+      css = f.css[twq] = 'rgb(' + f.rgb.map((v, i) => Math.round([13, 25, 56][i] + (v - [13, 25, 56][i]) * q)).join(',') + ')';
+    }
+    ctx.beginPath();
+    towPath(f.p, true);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = css;
+    ctx.fill();
+    if (!f.a) continue;
+    if (batch) towInk(f.p, f.ink, f.a, true);
+    else {
+      ctx.lineWidth = .9;
+      ctx.strokeStyle = 'rgb(' + TOW_INK[f.ink] + ')';
+      ctx.globalAlpha = f.a * twf;
+      ctx.stroke();
+    }
+    if (f.ribs) for (const [x, lv] of f.ribs) {
+      const px = scale * 1.25 * (lv === 0 ? 4 : lv === 1 ? 2 : 1), a = .42 * unit((px - 2.2) / 3);
+      if (a > .04) towInk([[x, f.p[0][1], f.p[0][2]], [x, f.p[2][1] - .2, f.p[2][2]]], 'cool', a);
+    }
+    for (const d of f.d) {
+      if (scale < d.min) continue;
+      if (d.fill) {
+        ctx.beginPath(); towPath(d.p, true);
+        ctx.fillStyle = d.fill; ctx.globalAlpha = d.fa * (d.ink === 'lamp' ? .35 + .65 * twf : 1); ctx.fill();
+      }
+      towInk(d.p, d.ink, d.a * (d.min ? unit((scale - d.min) / .8 + .35) : 1), d.close);
+    }
+    if (!batch && f.d.length) towFlush();
+  }
+}
+
+function drawBarge(g, scale) {
+  towFaces(g.F, scale, true);
+  ctx.lineWidth = .8;
+  /* only the part of each rib that faces the camera: the rest is over the crown */
+  const cy = (CAM.y - RIVER.y) / tws, cz = (CAM.z - twz) / tws;
+  let seen = 0;
+  while (seen < g.turn.length && g.turn[seen][1] * (cy - g.turn[seen][0][0]) + g.turn[seen][2] * (cz - g.turn[seen][0][1]) > 0) seen++;
+  for (const r of g.arcs) {
+    const px = scale * (r.lv === 0 ? 5 : r.lv === 1 ? 2.6 : .87) * .62, a = (r.lv ? .34 : .62) * unit((px - 1.3) / 1.6);
+    if (a > .04) towInk(r.p.slice(0, seen + 1).map(p => [r.x, p[0], p[1]]), g.ink, a);
+  }
+  if (scale > 1.6) g.hips.forEach((h, i) => { if (i % 5 < seen) towInk(h, g.ink, .3); });
+  towInk(g.eave, g.ink, .75);
+  towInk(g.ends[0], g.ink, .55);
+  towInk(g.ends[1].slice(0, seen + 1), g.ink, .5);
+  towInk(g.crown, g.ink, .55);
+  towFlush();
+}
+
+/* lamps are painted with the tow, so the yard's buildings and the pylons can cover them */
+function towGlow(x, y, z, kind, r, a) {
+  const p = towP([x, y, z]);
+  if (!p) return;
+  const s = Math.max(1.8, focal * tws * r / p[2]);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = Math.min(1, a * (.3 + .7 * twf));
+  ctx.drawImage(GLOWS[kind], p[0] - s, p[1] - s, s * 2, s * 2);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawTowboat(t, scale) {
+  towFaces(tow.boat.F, scale);
+  ctx.lineWidth = .8;
+  for (const l of tow.boat.L) if (scale >= l.min) towInk(l.p, l.ink || 'pale', l.a, false);
+  /* two radars turning at their own pace */
+  for (const [y, w, sp, o] of [[15, 1.9, 2.4, 0], [13.6, 1.4, 1.7, 1]]) {
+    const q = REDUCED ? o : t * sp + o, c = Math.cos(q) * w, s = Math.sin(q) * w;
+    towInk([[9.6 - c, y, -s], [9.6 + c, y, s]], 'pale', .9);
+  }
+  towFlush();
+  /* running lights by the Inland Rules for the Western Rivers: sidelights show from ahead
+     to just abaft the beam, two amber towing lights, one over the other, from astern */
+  const ahead = twx - CAM.x < .414 * (twz - CAM.z);
+  if (ahead) towGlow(12, 12.9, -4.2, 'green', 1.1, .8);
+  else for (const y of [15.4, 14.3]) towGlow(8.6, y, 0, 'amber', 1.15, .85);
+  for (const x of [-14, 1.6, 13.4]) towGlow(x, 4, -5.5, 'sodium', 1.7, .5);      // deck lamps under the overhang
+  towGlow(-19, 5.4, 0, 'sodium', 1.8, .45);
+  towGlow(9.6, 11.3, -3.6, 'sodium', 3.4, .3);                                    // the pilothouse
+  towGlow(9.8, 16.4, 0, 'red', .9, .5 * (REDUCED ? 1 : .6 + .4 * Math.sin(t * 2)));
+}
+
+/* what the tow does to the river: its dark reflection, the bow wave, the wheel wash */
+function drawTowWater(t) {
+  const s = tws = bv.tow, x0 = tow.x - 22 * s, x1 = tow.x + tow.head * s, z = bv.channel, nz = z - 16.4 * s;
+  if (x1 < -60) return;
+  const f = unit(1.15 - dist(tow.x, RIVER.y, z) / 900), P = (x, y, zz) => projPoint(x, RIVER.y + y * s, zz);
+  if (f < .05) return;
+  /* a dark mirror of the hull, houses and covers, strongest at the waterline */
+  const mirror = (xa, xb, zz, h, al) => {
+    const steps = 9, a = P(xa, 0, zz), b = P(xb, 0, zz);
+    if (!a || !b) return;
+    ctx.fillStyle = '#040918';
+    for (let i = 0; i < steps; i++) {
+      const y0 = -h * i / steps, y1 = -h * (i + 1) / steps, sw = REDUCED ? 0 : Math.sin(t * 1.4 + i * 1.7) * i * .16;
+      const p = P(xa + sw + i * .35, y0, zz), q = P(xb + sw - i * .35, y0, zz), v = P(xb + sw - i * .35, y1, zz), w = P(xa + sw + i * .35, y1, zz);
+      if (!p || !q || !v || !w) return;
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.lineTo(v[0], v[1]); ctx.lineTo(w[0], w[1]); ctx.closePath();
+      ctx.globalAlpha = al * f * Math.pow(1 - i / steps, 1.5);
+      ctx.fill();
+    }
+  };
+  const bx = Math.max(-58, tow.x + 22.4 * s), sx = Math.max(-58, x0), bz = z - 6.4 * s;
+  mirror(bx, x1, nz, 6, .7);
+  mirror(sx, bx, bz, 7, .66);
+  mirror(Math.max(-58, tow.x - 3 * s), tow.x + 15 * s, bz, 14, .3);
+  ctx.globalCompositeOperation = 'lighter';
+  /* lamplight in the water below the towboat */
+  for (const [dx, y] of [[-14, 4], [-19, 5], [1.6, 4], [9.6, 11], [13.4, 4]]) {
+    const p = P(tow.x + dx * s, -y - 1.5, bz);
+    if (!p || tow.x + dx * s < -50) continue;
+    const w = Math.max(1.3, focal * s * .8 / p[2]), h = w * (4.6 + (REDUCED ? 0 : .7 * Math.sin(t * 2.3 + dx)));
+    ctx.globalAlpha = .42 * f;
+    ctx.drawImage(GLOW_SODIUM, p[0] - w, p[1] - h, w * 2, h * 2);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  /* water breaking along the near side and the bows */
+  ctx.strokeStyle = '#cfdfff';
+  ctx.lineWidth = 1;
+  const drift = REDUCED ? 0 : t * tow.v;
+  ctx.beginPath();
+  for (let i = 0; i < 26; i++) {
+    const L = x1 - bx, d = ((i * 37.7 + drift) % L + L) % L, a = x1 - d;
+    pathSeg(a, RIVER.y, nz - .3 - .25 * (i % 3), a - (2.2 + i % 4) * s, RIVER.y, nz - .4 - .3 * (i % 2));
+  }
+  ctx.globalAlpha = .34 * f; ctx.stroke();
+  ctx.beginPath();
+  for (const lane of [-10.8, 0, 10.8]) for (let k = 0; k < 3; k++) {
+    const u = x1 + (.7 + k * 1.5) * s, w = (4.6 - k * .9) * s, c = z + lane * s;
+    pathSeg(u - .8 * s, RIVER.y, c - w, u, RIVER.y, c - w * .3);
+    pathSeg(u, RIVER.y, c + w * .3, u - .8 * s, RIVER.y, c + w);
+  }
+  ctx.globalAlpha = .4 * f; ctx.stroke();
+  /* the V opening from the head of the tow, and the boil astern */
+  for (let b = 0; b < 3; b++) {
+    ctx.beginPath();
+    for (let i = b; i < 66; i += 3) {
+      const L = 190, d = ((i * 23.3 + drift) % L + L) % L, q = d / L;
+      if (Math.floor(q * 3) !== b) continue;
+      const x = x0 - d, o = Math.sin(i * 12.9898) * (3.5 + d * .055) * s;
+      pathSeg(x, RIVER.y, z + o, x - (2 + 5 * q) * s, RIVER.y, z + o * 1.04);
+    }
+    for (let i = 0; i < 30; i++) {
+      const L = 330, d = ((i * 11 + drift * .6) % L + L) % L;
+      if (Math.floor(d / L * 3) !== b) continue;
+      for (const sd of [-1, 1]) pathSeg(x1 - d, RIVER.y, z + sd * (17 * s + d * .15), x1 - d - 8, RIVER.y, z + sd * (17 * s + (d + 8) * .15));
+    }
+    ctx.globalAlpha = [.42, .25, .11][b] * f; ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* a deckhand on the head of the tow: work vest, hard hat, flashlight */
+function drawDeckhand(x, y, z, turn) {
+  const c = Math.cos(turn) * .24, s = Math.sin(turn) * .24;
+  towInk([[x - c, y, z - s], [x, y + .85, z], [x + c, y, z + s]], 'pale', .85);
+  towInk([[x, y + .85, z], [x, y + 1.45, z]], 'red', 1);
+  towInk([[x - s * 1.2, y + 1.4, z - c * 1.2], [x + s * 1.2, y + 1.4, z + c * 1.2]], 'red', 1);
+  towInk([[x, y + 1.5, z], [x, y + 1.8, z]], 'pale', 1);
+}
+
+/* barges and towboat, far to near; `beyond` picks the units on the far side of the bridge */
+function drawTow(beyond, t) {
+  const line = bv.x + (bv.channel - bv.z) * Math.tan(bv.yaw);      // where the deck crosses the channel
+  tws = bv.tow;
+  for (const m of tow.units) {
+    twx = tow.x + m.dx * tws; twz = bv.channel + m.dz * tws;
+    if ((twx > line) !== beyond || twx < -95) continue;
+    const c = projPoint(twx, RIVER.y, twz);
+    if (!c || c[0] < -260 || c[0] > W + 260) continue;
+    twf = Math.max(0, Math.min(1, 1.2 - c[2] / 1000));
+    if (twf < .08) continue;
+    twq = Math.round(twf * 10);
+    const scale = focal * tws / c[2];
+    if (!m.g) { drawTowboat(t, scale); continue; }
+    drawBarge(m.g, scale);
+    ctx.lineWidth = .8;
+    if (m.lead) {
+      /* jackstaffs at the head, as pilots line up on */
+      towInk([[28.6, 1.3, 0], [28.6, 6.4, 0]], 'pale', .55);
+      if (m.dz < 0) {
+        drawDeckhand(25.6, 1.15, -1.6, .4); drawDeckhand(23.2, 1.05, -4.3, 1.3);
+        towFlush();
+        towGlow(26, 2, -1.8, 'white', .8, .55);
+      }
+    } else if (scale > 2 && m.dz < 0) {
+      /* ratchet wires crossed over the coupling to the barge ahead */
+      towInk([[26, .98, -4.9], [33.4, .98, -4.9]], 'pale', .5);
+      towInk([[26, .98, -4.2], [33.4, .98, -5.1]], 'pale', .4);
+    }
+    towFlush();
+    if (m.aft && m.dz !== 0) {
+      /* face wires from the towboat's winches to the outer stern corners */
+      const e = m.dz < 0 ? 1 : -1;
+      towInk([[-28.9, 1.6, -4.6 * e], [-38.5, 1.7, 4.6 * e]], 'pale', .55);
+      towInk([[-28.9, 1.6, 2 * e], [-36, 1.7, 4.6 * e]], 'pale', .4);
+      towFlush();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawBridge(t) {
+  const dx = CAM.x - bv.x, dz = CAM.z - bv.z;
+  camBr[0] = (dx * bvs + dz * bvc) / bv.s; camBr[1] = (dx * bvc - dz * bvs) / bv.s;
+  drawTowWater(t);
+  for (const s of statics) if (s.o.behindBridge) drawObj(s.o, s.px, s.py, s.pz, s.yaw, 0, null, s.f, 0);
+  drawTow(true, t);
+  const caps = [];
+  for (let i = bridge.piers.length - 1; i >= 0; i--) drawPier(bridge.piers[i]);
+  for (const tu of [BR.span, 0]) caps.push(drawPylon(tu, t));
+  drawStays(1);
+  drawLamps(1, t);
+  const front = drawDeck();
+  drawTraffic(t);
+  for (const cap of caps) cap && cap();
+  if (front) front();
+  drawStays(-1);
+  drawLamps(-1, t);
+  drawTow(false, t);
+  ctx.globalAlpha = 1;
 }
 
 /* ---------------------------------------------------------------- sky */
@@ -1534,7 +2318,7 @@ function buildStars() {
       bright: rng() < 0.05
     });
   }
-  /* denser band low over the mountain ridges */
+  /* denser band low over the river */
   for (let i = 0; i < 35; i++) {
     const az = CAM.yaw + (rng() - 0.5) * 2.2;
     const el = 0.04 + rng() * 0.18;
@@ -1552,7 +2336,8 @@ function buildStars() {
   }
 }
 
-const MOON = { az: CAM.yaw - 0.41, el: 0.11, R: 1500, r: 18 };
+/* over the main span; lower on phones, where the copy stands above the bridge */
+const MOON = { az: CAM.yaw - 0.345, el: 0.103, azCompact: CAM.yaw - 0.275, elCompact: 0.021, R: 1500, r: 18 };
 
 /* moon phase from the visitor's clock: fraction of the synodic month elapsed since the
    reference new moon of 2000-01-06 18:14 UTC (0 new, 0.25 first quarter, 0.5 full,
@@ -1595,12 +2380,14 @@ function drawSky(t) {
       ctx.drawImage(GLOW_WHITE, p[0] - 5, p[1] - 5, 11, 11);
     }
   }
-  /* moon: wire sphere with a soft halo, low over the range. The sunlit part of the disc
+  /* moon: wire sphere with a soft halo, hung between the
+     bridge's two pylons. The sunlit part of the disc
      follows tonight's phase; the rest stays as faint earthshine under the wire */
   {
-    const cx = CAM.x + Math.sin(MOON.az) * Math.cos(MOON.el) * MOON.R;
-    const cy = CAM.y + Math.sin(MOON.el) * MOON.R;
-    const cz = CAM.z + Math.cos(MOON.az) * Math.cos(MOON.el) * MOON.R;
+    const el = view.compact ? MOON.elCompact : MOON.el, az = view.compact ? MOON.azCompact : MOON.az;
+    const cx = CAM.x + Math.sin(az) * Math.cos(el) * MOON.R;
+    const cy = CAM.y + Math.sin(el) * MOON.R;
+    const cz = CAM.z + Math.cos(az) * Math.cos(el) * MOON.R;
     const p = projPoint(cx, cy, cz);
     if (p) {
       const rs = focal * MOON.r / p[2];
@@ -4384,7 +5171,7 @@ function drawBackground() {
   ctx.restore();
 }
 
-/* soft haze straddling the horizon: fades the far plain and the mountain bases together */
+/* soft haze straddling the horizon: fades the far plain and the foot of the far shore together */
 function drawHorizonHaze() {
   const hy = halfH - focal * Math.tan(CAM.pitch + par.pitch);
   const g = ctx.createLinearGradient(0, hy - 26, 0, hy + 70);
@@ -4398,7 +5185,7 @@ function drawHorizonHaze() {
 }
 
 /* low ground mist over the far plain, lit faintly by the yard: dissolves the far edge of
-   the paved grid into the ridge bases so the ground recedes instead of ending in a line.
+   the paved grid into the far shore so the ground recedes instead of ending in a line.
    Screen rows come from ground distance: a ground point d metres out sits focal*camY/d
    below the horizon. */
 function drawGroundHaze() {
@@ -4522,16 +5309,18 @@ function render(t) {
   computeView(t);
   drawBackground();
   drawSky(t);
-  drawMountains();
+  drawShore(shore);
   drawHorizonHaze();
   aircraft.draw();
   drawGround();
   drawGroundHaze();
+  drawRiver(t);
+  drawBridge(t);
   drawSteam(t);
 
   /* collect this frame's solids */
   frameN = 0;
-  for (const s of statics) push(s.o, s.px, s.py, s.pz, s.yaw, 0, null, s.f, 0);
+  for (const s of statics) if (!s.o.behindBridge) push(s.o, s.px, s.py, s.pz, s.yaw, 0, null, s.f, 0);
   forklift.draw();
   rail.draw();
   delivery.draw();
@@ -4571,6 +5360,7 @@ function tick(dt) {
   forklift.update(dt);
   updateExhaust(dt);
   updateFogBanks(dt);
+  updateTow(dt);
 
   par.yaw += (par.tYaw - par.yaw) * Math.min(1, dt * 2.5);
   par.pitch += (par.tPitch - par.pitch) * Math.min(1, dt * 2.5);
@@ -4624,7 +5414,7 @@ function resize(w, h, dpr, q) {
   halfW = W / 2;
   const portrait = view.compact = W <= 980 || W/H < .85;
   view.target = view.u = REDUCED ? 0 : q;
-  halfH = portrait ? H * 0.70 : H * 0.55;
+  halfH = portrait ? H * 0.745 : H * 0.55;
   focal = (H / 2) / Math.tan((CAM.fov + (portrait ? 8 * Math.PI / 180 : 0)) / 2);
   viewYawOff = portrait ? -0.24 : 0;
   render(simulationTime);
@@ -4657,6 +5447,7 @@ if (typeof window !== 'undefined') window.TUNE = {
   resize() { resize(...lastSize); },
   render() { render(perf); },
   crane, rail, delivery, forklift, train, trucks, trucks2, trucks3, gate, aircraft, puffs, fogBanks,
+  river: RIVER, bridge: BR_VIEW, tow,
   pause(value = true) { paused = value; syncPlayback(); },
   models: { aircraft: AIRLINERS, vehicles: TPL },
   moon(p) { if (p !== undefined) moonPhase = ((p % 1) + 1) % 1; return moonPhase; },
@@ -4811,10 +5602,10 @@ let inert = false;
 function apply(v) {
   if (v === q) return false;
   q = v;
-  const fade = ease(unit((q - .11) / .54));
+  const fade = ease(unit((q - .16) / .60));
   hero.style.setProperty('--fade', (1 - fade).toFixed(4));
-  hero.style.setProperty('--rise', (-70 * fade).toFixed(2) + 'px');
-  hero.style.setProperty('--blend', ease(unit((q - .56) / .44)).toFixed(3));
+  hero.style.setProperty('--rise', (-64 * fade).toFixed(2) + 'px');
+  hero.style.setProperty('--blend', ease(unit((q - .58) / .42)).toFixed(3));
   if ((fade > .96) !== inert) storyActions.inert = storyFoot.inert = inert = fade > .96;
   return true;
 }
