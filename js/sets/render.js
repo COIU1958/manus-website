@@ -195,7 +195,7 @@ void main(){
   o=vec4(haze(C,dist),1.);
 }`;
   const QUAD_VS = HEAD + `out vec2 uv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,1.,1.); }`;
-  const SKY_FS = HEAD + NOISE + `in vec2 uv; out vec4 o; uniform mat4 uIVP; uniform vec3 uEye,uMoon; uniform vec4 uFog; uniform int uSky; uniform float uPx;
+  const SKY_FS = HEAD + NOISE + `in vec2 uv; out vec4 o; uniform mat4 uIVP; uniform vec3 uEye,uMoon,uSun; uniform vec4 uFog; uniform int uSky; uniform float uPx;
 void main(){
   vec4 q=uIVP*vec4(uv*2.-1.,1.,1.); vec3 d=normalize(q.xyz/q.w-uEye),c=uFog.rgb; float y=d.y;
   if(uSky==1) y+=.086;                                       // the ground runs out short of the true horizon
@@ -206,9 +206,14 @@ void main(){
       float az=max(0.,dot(normalize(vec3(d.x,0.,d.z)),normalize(vec3(uMoon.x,0.,uMoon.z)))),g=exp(-max(y,0.)*9.)*pow(az,2.); c+=g*exp(-max(y,0.)*14.)*vec3(.034,.0025,.009)+exp(-max(y,0.)*22.)*vec3(.006,.016,.044);
       float t=20.*log(1.+max(y,0.)*7.)+1.1*fb(vec3(d.x*2.6,y*5.,2.)),w=fwidth(t); c+=smoothstep(1.15,.25,abs(fract(t)-.5)/max(w,1e-5)/uPx)*step(.0,y)*exp(-y*6.)*mix(vec3(.016,.044,.12),vec3(.30,.016,.034),clamp(g*1.5,0.,1.));
     } else {
-      vec3 m=normalize(uMoon); float k=acos(clamp(dot(d,m),-1.,1.)),R=.0265,w=fwidth(k); c+=vec3(.03,.06,.12)*exp(-k*5.)*.6; vec3 a=normalize(cross(m,vec3(0.,1.,0.))),b=cross(a,m); vec2 p=vec2(dot(d,a),dot(d,b))/R;
-      if(k<R){ float z=sqrt(max(0.,1.-dot(p,p))); star=0.; c=vec3(.006,.017,.044)+vec3(.030,.066,.150)*z*z*.55; float pw=fwidth(p.x)+1e-5; vec3 cr[7]=vec3[7](vec3(-.42,.38,.33),vec3(.18,.62,.12),vec3(.52,.12,.24),vec3(-.05,-.58,.17),vec3(-.70,-.22,.13),vec3(.46,-.46,.09),vec3(-.02,-.06,.07)); for(int i=0;i<7;i++){ float e=abs(length(p-cr[i].xy)-cr[i].z)/pw/uPx; c=max(c,vec3(.10,.24,.56)*smoothstep(1.1,.3,e)*(.45+.55*z)); } }
-      c+=smoothstep(1.5*uPx,.5*uPx,abs(k-R)/max(w,1e-6))*vec3(.50,.74,1.1); c+=smoothstep(1.3*uPx,.3*uPx,abs(k-R*1.7)/max(w,1e-6))*vec3(.05,.1,.2);
+      // the hero's moon: a soft disc in tonight's phase, earthshine on the dark side, a hairline limb, a low halo
+      vec3 m=normalize(uMoon); float k=acos(clamp(dot(d,m),-1.,1.)),R=.0215,w=fwidth(k),full=.5+.5*uSun.z; vec3 a=normalize(cross(m,vec3(0.,1.,0.))),b=cross(a,m); vec2 p=vec2(dot(d,a),dot(d,b))/R;
+      float disc=smoothstep(.75*w,-.75*w,k-R); c+=vec3(.03,.06,.12)*exp(-k*5.)*.6+vec3(.030,.044,.078)*exp(-max(k-R,0.)/R*1.15)*(.12+.88*full)*(1.-.62*disc);
+      if(disc>0.){
+        vec3 n=vec3(p,sqrt(max(0.,1.-dot(p,p)))); float day=smoothstep(-.03,.16,dot(n,uSun)),sea=smoothstep(.40,.62,fb(n*3.1+vec3(5.,2.,9.))),fine=vn(n*9.+vec3(3.,7.,1.));
+        vec3 s=mix(c+vec3(.0022,.0040,.0090)*(.7+.6*(1.-sea)),vec3(.124,.170,.284)*(1.-.40*sea)*(.86+.28*fine)*(.80+.20*n.z),day); star*=1.-disc; c=mix(c,s,disc);
+      }
+      c+=smoothstep(1.2*uPx,.2*uPx,abs(k-R)/max(w,1e-6))*vec3(.10,.14,.225)*mix(.16,1.,smoothstep(-.45,.35,dot(p/max(length(p),1e-4),uSun.xy)+.35*uSun.z));
     }
     c+=star*vec3(.4,.55,.8)*.9;
   }
@@ -387,7 +392,7 @@ void main(){
     quad(f, w, h) { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); }
     /* the uniforms every drawn thing shares */
     common(st, p) {
-      const e = st.env, k = st.look, gl = this.gl; this.bind('uN', this.nt, gl.TEXTURE_3D); this.f1('uT', this.sceneT); this.i1('uSky', e.sky || 0); this.f3('uMoon', e.moon || [0, .4, -1]);
+      const e = st.env, k = st.look, gl = this.gl; this.bind('uN', this.nt, gl.TEXTURE_3D); this.f1('uT', this.sceneT); this.i1('uSky', e.sky || 0); this.f3('uMoon', e.moon || [0, .4, -1]); this.f3('uSun', e.sun || [0, 0, 1]);
       this.f3('uEye', p.eye); this.m4('uVP', p.vp); this.f2('uRes', p.w, p.h); this.f1('uPx', p.px); this.f4('uFog', e.fog); this.f3('uKey', this.key); this.f2('uLit', k.light || .3, k.dim === undefined ? .42 : k.dim); this.f1('uClip', p.mirror ? 1 : 0); this.f4('uPaint', st.paint); this.f1('uScroll', st.scroll); this.f1('uFocus', p.focus);
       const n = this.L.length, a = this.la || (this.la = [0, 1, 2, 3].map(() => new Float32Array(MAXL * 4))), c = Math.PI / 180;
       for (let i = 0; i < n; i++) {
