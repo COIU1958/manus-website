@@ -1,3 +1,47 @@
+# v10 — Transportation: the front of the truck (December 26, 2026)
+
+Copied from `v9`, which is unchanged. Only the Transportation scene in section 03 differs. `index.html` is byte-identical, so no copy changed. Static files only.
+
+## What changed
+
+- **A stray road barrier is gone.** A concrete barrier ran the length of the bridge down the middle of the truck's own lane (`z = 0`), through the truck and out of its front bumper. It hid half the bumper and the bottom of the grille, in v7, v8 and v9 alike. The real median, between the two roadways, is a separate object and is unchanged.
+- **Front fenders.** The arch now sweeps down in one curve to a low, squared nose behind the bumper, with every corner edge drawn. In v9 the front corners had no side edges, which left a loose red spike under each headlamp.
+- **Headlamps and grille.** The headlamp housings match their outlines and stand on short pedestals above the fender; a bracket that ran into the fender is gone. The grille shell reaches down behind the bumper, so there is no gap under it.
+- **Headlamp glow.** The glow is a flat sprite. It now sits in front of the bodywork instead of cutting through it, which had left hard-edged dark patches on the fender, housing and bumper.
+
+## Files
+
+- `js/sets/bridge.js` — all of it.
+
+## Checks
+
+Chromium: 1440 x 900 and 375 x 812; four moments in the shot, plus close-ups from the front, side and above; no console errors, no horizontal overflow. Not tested in Safari or Firefox, or on a physical phone.
+
+The notes below are v9's.
+
+---
+
+# v9 — Transportation: the fenders and the moon (December 26, 2026)
+
+Copied from `v8`, which is unchanged. Only the Transportation scene in section 03 differs. `index.html` is byte-identical, so no copy changed. Static files only.
+
+## What changed
+
+- **Front fenders.** The old outline crossed over itself behind the wheel, and the block under each headlamp was a separate part pushed through the fender. Nose, arch and tail are now one shape that meets the hood in a clean seam, with a dark wheelhouse behind the tire so the hood's lower edge no longer shows through the arch.
+- **The moon.** The outlined disc with drawn craters and an outer ring is gone. It now matches the hero's moon: a soft disc with faint seas and a low halo, showing tonight's phase, about a fifth smaller than before. `?moon=0.xx` forces a phase in both places (0 new, 0.5 full).
+
+## Files
+
+- `js/sets/bridge.js` — the fenders and the moon's phase. `js/sets/render.js` — how the moon is drawn.
+
+## Checks
+
+Chromium: 1440 x 900 and 375 x 812; four moments in the shot, front and rear views of the fender, five moon phases; no console errors, no horizontal overflow. Not tested in Safari or Firefox, or on a physical phone.
+
+The notes below are v8's.
+
+---
+
 # v8 — Section 03 stays wireframe, and the people are rebuilt (December 22, 2026)
 
 Copied from `v7`, which is unchanged. Only section 03 differs. `index.html` is byte-identical, so no copy changed. Static files only: no libraries, images, build step, server code or outside requests.
