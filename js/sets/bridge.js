@@ -12,15 +12,22 @@
     // hood: a tapered nose, crowned across
     const sec = (x, w, y0, y1, r) => { const p = [[-w, y0], [-w, y1 - r]]; for (let i = 1; i <= 5; i++) { const a = i / 5 * Math.PI / 2; p.push([-w + r - Math.cos(a) * r, y1 - r + Math.sin(a) * r]); } p.push([0, y1 + .03]); for (let i = 5; i >= 1; i--) { const a = i / 5 * Math.PI / 2; p.push([w - r + Math.cos(a) * r, y1 - r + Math.sin(a) * r]); } p.push([w, y1 - r], [w, y0]); return p.map(([z, y]) => [x, y, z]); };
     red(); g.loft([sec(.72, .84, 1.0, 2.3, .22), sec(1.2, .78, 1.0, 2.24, .22), sec(2.0, .66, .98, 2.13, .2), sec(2.86, .53, .92, 2.0, .16)], { crease: 30 });
-    chrome(); g.loft([sec(2.86, .555, .84, 2.03, .16), sec(3.0, .55, .84, 2.02, .16)], { crease: 30 }); dark(); g.slab(2.99, .93, -.46, 3.012, 1.9, .46, .01); chrome(); for (let i = 0; i < 17; i++) g.box(3.02, 1.41, -.44 + i * .055, .02, .96, .014, .003); g.box(3.02, 1.41, 0, .024, .96, .03, .004); g.box(1.9, 2.24, 0, 1.6, .02, .03, .006);
+    chrome(); g.loft([sec(2.86, .555, .7, 2.03, .16), sec(3.0, .55, .7, 2.02, .16)], { crease: 30 }); dark(); g.slab(2.99, .93, -.46, 3.012, 1.9, .46, .01); chrome(); for (let i = 0; i < 17; i++) g.box(3.02, 1.41, -.44 + i * .055, .02, .96, .014, .003); g.box(3.02, 1.41, 0, .024, .96, .03, .004); g.box(1.9, 2.24, 0, 1.6, .02, .03, .006);
     for (const s of [-1, 1]) { chrome(); for (let i = 0; i < 6; i++) g.box(1.35 + i * .07, 1.62, s * (.765 - i * .012), .03, .34, .02, .005); }
     // bumper, tow pins, plate lamps
     chrome(); g.prism([[3.1, -1.2], [3.22, -1.12], [3.3, -.9], [3.3, .9], [3.22, 1.12], [3.1, 1.2], [3.02, 1.2], [3.02, -1.2]], .3, .76, 'xz', 24, .02); g.mat('#ffb04a', .3, 0, 0, 0, .5); for (const z of [-.95, -.7, .7, .95]) g.cyl(3.29, .53, z, .035, .03, .025, 'x', 10);
-    // fenders over the steer tyres
+    // fenders over the steer tyres: tail, arch and nose are one outline that never crosses itself.
+    // The arch sweeps down to a low nose behind the bumper; the inner side is buried in the hood
+    // and the grille shell, and a dark wheelhouse stands behind the tyre
     const arc = (r, a0, a1, n) => { const o = []; for (let i = 0; i <= n; i++) { const a = lerp(a0, a1, i / n); o.push([1.92 + Math.cos(a) * r, WR + Math.sin(a) * r]); } return o; };
-    for (const s of [-1, 1]) { red(); g.prism([...arc(.78, -.12, Math.PI + .05, 18), [1.0, .42], [.62, .42], [.62, .5], ...arc(.655, Math.PI + .02, -.1, 16)], s * .7, s * 1.24, 'xy', 40, .035); red(); g.prism([[2.7, .62], [2.98, .62], [2.98, 1.0], [2.86, 1.12], [2.55, 1.13]], s * .56, s * 1.2, 'xy', 30, .03);
-      // headlamp pods
-      chrome(); g.box(2.9, 1.3, s * .93, .26, .32, .5, .05); g.mat('#f3f8ff', .2, 0, 0, 0, 1); for (const k of [-.115, .115]) g.cyl(3.028, 1.3, s * .93 + k, .092, .088, .014, 'x', 18); chrome(); g.rod([2.86, 1.1, s * .9], [2.8, .95, s * .7], .03, 8); }
+    const nose = []; for (let i = 0; i < 9; i++) { const u = i / 9, v = 1 - u, w = [v * v * v, 3 * v * v * u, 3 * v * u * u, u * u * u]; nose.push([0, 1].map(k => w[0] * [2.98, 1.0][k] + w[1] * [2.78, 1.02][k] + w[2] * [2.5, 1.086][k] + w[3] * [2.308, 1.197][k])); }
+    const side = x => x < 1.2 ? lerp(.84, .78, (x - .72) / .48) : x < 2 ? lerp(.78, .66, (x - 1.2) / .8) : x < 2.86 ? lerp(.66, .53, (x - 2) / .86) : .555;      // the hood's half width
+    for (const s of [-1, 1]) { red(); g.prism([[2.98, .62], ...nose, ...arc(.78, 1.05, 2.8, 14), [1.12, .67], [1.02, .585], [.87, .525], [.62, .5], [.62, .42], ...arc(.655, Math.PI + .15, .153, 20)], s * .5, s * 1.24, 'xy', 25, .03);
+      g.lines = false; g.mat('#0b0c0e', .8); g.prism([[2.6, .56], ...arc(.7, .06, Math.PI - .06, 14), [1.24, .5]], s * .79, s * .805, 'xy', 30); g.lines = true;
+      // the seam where the fender's top meets the hood, from the grille shell back to the cowl
+      red(); const top = [...nose, ...arc(.78, 1.05, 2.3, 10)].map(([x, y]) => [x, y + .004, s * (side(x) + .006)]); for (let i = 1; i < top.length; i++) g.edge(top[i - 1], top[i]);
+      // headlamp pods, each on a short pedestal clear of the fender
+      chrome(); g.slab(2.82, 1.0, s * .93 - .07, 2.94, 1.15, s * .93 + .07, .01); g.box(2.9, 1.3, s * .93, .26, .32, .5, .012); g.mat('#f3f8ff', .2, 0, 0, 0, 1); for (const k of [-.115, .115]) g.cyl(3.028, 1.3, s * .93 + k, .092, .088, .014, 'x', 18); }
     // cab: sills, pillars, header, so the glass is really open
     red(); g.slab(-1.1, .98, -1.02, .74, 2.16, 1.02, .03);
     for (const s of [-1, 1]) { const a = s * .965, b = s * 1.03; g.prism([[.74, 2.1], [.62, 2.14], [.27, 2.82], [.42, 2.86], [.8, 2.18]], a, b, 'xy', 30, .008); g.prism([[-1.1, 2.1], [-.66, 2.1], [-.66, 2.84], [-1.1, 2.84]], a, b, 'xy', 30, .01); g.prism([[-1.1, 2.76], [.36, 2.76], [.3, 2.9], [-1.1, 2.92]], a, b, 'xy', 30, .01); }
@@ -60,7 +67,9 @@
 
   S.scenes[5] = E => {
     const st = new S.Stage(E), moonD = [-.76, .25, -1];
-    st.env = { sky: 2, moon: moonD, mirror: 1.1, fog: [.0008, .0036, .0118, .0050] };
+    // the hero's moon: tonight's phase from the same reckoning (js/hero-scene.js), lit side tipped the same way; ?moon=0.xx forces one
+    const mq = /[?&]moon=([\d.]+)/.exec(location.search), ph = fract(mq ? parseFloat(mq[1]) : (Date.now() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000 / 29.530588853) * TAU;
+    st.env = { sky: 2, moon: moonD, sun: [Math.sin(ph) * Math.cos(.42), -Math.sin(ph) * Math.sin(.42), -Math.cos(ph)], mirror: 1.1, fog: [.0008, .0036, .0118, .0050] };
     st.look = { exp: 1, glow: .13, light: .05, dim: .5, near: .3, far: 1500, wire: 4.4 };
 
     const cab = st.add(tractor), van = st.add(trailer), glass = st.add(g => {
@@ -76,7 +85,6 @@
     // one span of the bridge, drawn three times and run past the truck
     const span = st.add(g => {
       const conc = () => g.mat('#a39c90', .72, 0, 0), stay = (k) => g.mat('#d8a84c', .4, .2, 0, 0, .055 + .06 * k);
-      for (const s of [-1, 1]) { conc(); g.prism([[-.34, 0], [.34, 0], [.16, .3], [.1, .92], [-.1, .92], [-.16, .3]].map(p => [p[0], p[1]]), -SPAN / 2, SPAN / 2, 'zy', 30); break; }
       // median barrier runs the length (drawn turned to the roadway)
       conc(); g.slab(-SPAN / 2, 0, -8.1, SPAN / 2, .62, -7.1, .05);
       // the pylon: slender below, flared at the saddle
@@ -118,8 +126,9 @@
 
       let near = null; for (let i = 0; i < 3; i++) { const P = 9.5 + i * 2.1, k = fract(t / P + i * .37 + .2), x = 95 - 190 * k, z = i === 1 ? -14.9 : -11.4; cars.set(i, M.chain(M.move(x, 0, z), M.ry(Math.PI))); st.puff([x - 2.25, .66, z + .66], .5, [1.1, 1.15, 1.25], 0); st.puff([x - 2.25, .66, z - .66], .5, [1.1, 1.15, 1.25], 0); if (x > -8 && (near === null || x < near[0])) near = [x, z]; }
       onc.on = near ? smooth(70, 30, near[0]) : 0; if (near) onc.pos = [near[0] - 2.3, .8, near[1]];
-      // flare on the headlamps, spray off the tyres, last of the rain
-      for (const z of [-.93, .93]) { st.puff([3.08, 1.3 + bob, z], .3, [1.5, 1.55, 1.7], 0); st.puff([3.08, 1.3 + bob, z], 1.0, [.07, .08, .11], 0); }
+      // flare on the headlamps, spray off the tyres, last of the rain. The flare is a flat sprite facing the
+      // lens, so it stands nearer than the lamp; level with it, it would cut through the fender and bumper
+      const lens = st.cam(t).eye; for (const z of [-.93, .93]) { const p = [3.08, 1.3 + bob, z], d = V.unit(V.sub(lens, p)); st.puff(V.add(p, V.mul(d, .42)), .285, [1.5, 1.55, 1.7], 0); st.puff(V.add(p, V.mul(d, 1.4)), .84, [.07, .08, .11], 0); }
       [[1.4, 1.1, 0], [-3.9, 1.15, 1], [-5.2, 1.15, 2], [-15.6, 1.15, 3], [-16.9, 1.15, 4]].forEach(([x, z, k]) => S.smoke(st, { n: k ? 13 : 8, t: t + k * 7, at: [x, .16, z], rise: .5, spread: .3, size: k ? .5 : .32, a: .08, life: .9, wind: [-7.5, 0, .7], tint: (p, u) => [.15 + .06 * (1 - u), .145, .15] }));
       const ey = st.cam(t).eye; for (let i = 0; i < 210; i++) { const L = .62, ph = t / L + hash(i * 3.3), k = Math.floor(ph), u = ph - k, q = i * 7.7 + k * 13.1, p = [ey[0] - 12 + 14 * hash(q) - v * .22 * u, ey[1] + 4.6 - 7 * u, ey[2] - 1.6 - 10 * hash(q + 2)]; if (p[1] < 0) continue; st.puff(p, .0032, [.17, .19, .24], 1, [-.09, -.2, 0]); }
       for (let i = 0; i < 60; i++) { const h = hash(i * 1.9 + Math.floor(t * 5 + hash(i) * 9) * 3.7); st.puff([-6 + 15 * h, .015, -1.6 + 7.4 * hash(h * 91 + i)], .012, [.2, .22, .28], 0); }
